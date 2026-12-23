@@ -18,14 +18,21 @@ jobs:
         with: { gradle-version: '8.9' }
       - name: Signing key
         env:
-          KS: ${{ secrets.KEYSTORE_B64 }}
           PASS: ${{ secrets.KEYSTORE_PASS }}
         run: |
-          [ -n "$KS" ] && [ -n "$PASS" ] || { echo "Add KEYSTORE_B64 and KEYSTORE_PASS"; exit 1; }
-          echo "$KS" | tr -d ' \r\n' | base64 -d > app/release.jks
-          PASS=$(printf %s "$PASS" | tr -d '\r\n')
-          keytool -certreq -keystore app/release.jks -alias vella \
-            -storepass "$PASS" -keypass "$PASS" > /dev/null
+          [ ${#PASS} -ge 20 ] || { echo "KEYSTORE_PASS needs 20+ characters"; exit 1; }
+          if [ ! -f signing/release.jks ]; then
+            mkdir -p signing
+            keytool -genkeypair -keystore signing/release.jks -alias vella -keyalg RSA \
+              -keysize 3072 -validity 10000 -dname CN=Vella \
+              -storepass:env PASS -keypass:env PASS
+            git config user.name vella-ci
+            git config user.email ci@users.noreply.github.com
+            git add -f signing/release.jks
+            git commit -m "Add encrypted signing key"
+            git push
+          fi
+          cp signing/release.jks app/release.jks
           echo "KS_PASS=$PASS" >> $GITHUB_ENV
       - name: Build llama-server
         run: |
