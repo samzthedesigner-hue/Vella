@@ -18,22 +18,23 @@ jobs:
         with: { gradle-version: '8.9' }
       - name: Signing key
         env:
-          PRIVATE: ${{ github.event.repository.private }}
+          GH_TOKEN: ${{ secrets.SECRETS_PAT }}
+          KS: ${{ secrets.KEYSTORE_B64 }}
+          PASS: ${{ secrets.KEYSTORE_PASS }}
         run: |
-          [ "$PRIVATE" = true ] || { echo "Make the repo private"; exit 1; }
-          if [ ! -f signing/release.jks ]; then
-            mkdir -p signing
-            openssl rand -hex 24 > signing/pass
-            keytool -genkeypair -keystore signing/release.jks -alias vella -keyalg RSA \
+          if [ -z "$KS" ]; then
+            [ -n "$GH_TOKEN" ] || { echo "Add the SECRETS_PAT secret"; exit 1; }
+            PASS=$(openssl rand -hex 24)
+            echo "::add-mask::$PASS"
+            keytool -genkeypair -keystore app/release.jks -alias vella -keyalg RSA \
               -keysize 3072 -validity 10000 -dname CN=Vella \
-              -storepass "$(cat signing/pass)" -keypass "$(cat signing/pass)"
-            git config user.name vella-ci
-            git config user.email ci@users.noreply.github.com
-            git add -f signing && git commit -m "Add signing key" && git push
+              -storepass "$PASS" -keypass "$PASS"
+            printf %s "$PASS" | gh secret set KEYSTORE_PASS
+            base64 -w0 app/release.jks | gh secret set KEYSTORE_B64
+          else
+            echo "$KS" | base64 -d > app/release.jks
           fi
-          cp signing/release.jks app/release.jks
-          echo "::add-mask::$(cat signing/pass)"
-          echo "KS_PASS=$(cat signing/pass)" >> $GITHUB_ENV
+          echo "KS_PASS=$PASS" >> $GITHUB_ENV
       - name: Build llama-server
         run: |
           git clone --depth 1 -b $LLAMA_TAG https://github.com/ggml-org/llama.cpp
