@@ -17,7 +17,25 @@ public class MainActivity extends FragmentActivity {
     private TextView log;
     private Vault vault;
     private Db db;
+    private long left;
+    private boolean prompting;
 
+    @Override protected void onStart() {
+        super.onStart();
+        int after = getSharedPreferences("settings", 0).getInt("lock", 60);
+        if (prompting || after == 0 || System.currentTimeMillis() - left < after * 1000L) return;
+        prompting = true;
+        getWindow().getDecorView().setVisibility(android.view.View.INVISIBLE);
+        Unlock.then(this, () -> {
+            prompting = false;
+            left = System.currentTimeMillis();
+            getWindow().getDecorView().setVisibility(android.view.View.VISIBLE);
+        }, this::finishAffinity);
+    }
+    @Override protected void onStop() {
+        super.onStop();
+        if (!prompting) left = System.currentTimeMillis();
+    }
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -33,7 +51,8 @@ public class MainActivity extends FragmentActivity {
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         EditText input = new EditText(this);
         input.setHint("Message Vella");
-        if (b == null) input.setText(db.interrupted()); // unfinished request
+        if (b == null && db.interrupted() != null)
+            say("A task was interrupted. Send: resume");
         root.addView(input);
         button(root, "Send", () -> {
             String t = input.getText().toString().trim();
@@ -61,11 +80,14 @@ public class MainActivity extends FragmentActivity {
     private void say(String s) { log.append("\n\n" + s); }
 
     private void handle(String t) {
-        long id = db.startTask(t);
+        boolean resume = t.equalsIgnoreCase("resume");
+        long id = resume ? db.paused() : db.startTask(t);
+        if (id < 0) { say("Nothing to resume"); return; }
+        if (resume) db.status(id, "Running");
         say("Vella: working...");
         new Thread(() -> {
             String out, state = "Completed";
-            try { out = new Agent(this, db).handle(t); }
+            try { out = new Agent(this, db, id).handle(resume ? null : t); }
             catch (Exception e) { out = "Error: " + e.getMessage(); state = "Failed"; }
             db.status(id, state);
             String o = out;
@@ -125,7 +147,8 @@ public class MainActivity extends FragmentActivity {
         x.putBoolean("android.content.extra.IS_SENSITIVE", true);
         data.getDescription().setExtras(x);
         c.setPrimaryClip(data);
-        new Handler(Looper.getMainLooper()).postDelayed(c::clearPrimaryClip, 60000);
+        new Handler(Looper.getMainLooper()).postDelayed(c::clearPrimaryClip,
+            getSharedPreferences("settings", 0).getInt("clip", 60) * 1000L);
     }
     private void showVault() {
         try {
@@ -158,3 +181,4 @@ public class MainActivity extends FragmentActivity {
                 .setAllowedAuthenticators(0x800F).build());
     }
 }
+

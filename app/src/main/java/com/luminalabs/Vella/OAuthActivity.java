@@ -90,6 +90,9 @@ public class OAuthActivity extends Activity {
                 vault.save(host + " access token", t.getString("access_token"), "issued");
                 if (t.has("refresh_token"))
                     vault.save(host + " refresh token", t.getString("refresh_token"), "issued");
+                for (int i = 0; i < vault.list().length(); i++)
+                    if (vault.list().getJSONObject(i).getString("name").startsWith(host))
+                        vault.setField(i, "scopes", t.optString("scope", "unknown"));
                 new Db(this).log("OAuth connected " + host);
                 msg = "Connected";
             } catch (Exception e) { msg = "Token exchange failed"; }
@@ -110,3 +113,4 @@ public class OAuthActivity extends Activity {
     }
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
 }
+

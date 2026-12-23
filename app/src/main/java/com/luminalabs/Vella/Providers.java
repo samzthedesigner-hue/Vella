@@ -17,3 +17,4 @@ class Providers {
       {"Stripe","https://dashboard.stripe.com/apikeys","stripe.com","https://api.stripe.com/v1/balance","Authorization"}
     };
 }
+

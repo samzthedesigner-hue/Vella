@@ -1,0 +1,11 @@
+<resources>
+  <color name="teal">#0A3A40</color>
+  <color name="mint">#7FE3C4</color>
+  <style name="Vella" parent="@android:style/Theme.DeviceDefault">
+    <item name="android:windowBackground">@color/teal</item>
+    <item name="android:statusBarColor">@color/teal</item>
+    <item name="android:navigationBarColor">@color/teal</item>
+    <item name="android:colorAccent">@color/mint</item>
+  </style>
+</resources>
+

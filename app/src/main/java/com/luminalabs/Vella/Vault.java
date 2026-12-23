@@ -56,7 +56,8 @@ class Vault {
         JSONObject o = new JSONObject().put("name", name).put("state", state)
             .put("key", b64(rsa(Cipher.ENCRYPT_MODE, publicKey()).doFinal(k.getEncoded())))
             .put("iv", b64(c.getIV())).put("data", b64(c.doFinal(value.getBytes("UTF-8"))))
-            .put("fp", b64(m.doFinal(value.getBytes("UTF-8"))));
+            .put("fp", b64(m.doFinal(value.getBytes("UTF-8"))))
+            .put("created", System.currentTimeMillis()).put("source", state).put("scopes", "unknown");
         p.edit().putString("items", list().put(o).toString()).apply();
     }
     String open(JSONObject o) throws Exception {
@@ -67,6 +68,16 @@ class Vault {
             new GCMParameterSpec(128, Base64.decode(o.getString("iv"), 0)));
         return new String(c.doFinal(Base64.decode(o.getString("data"), 0)), "UTF-8");
     }
+    void setField(int i, String field, Object value) throws JSONException {
+        JSONArray a = list();
+        a.getJSONObject(i).put(field, value);
+        p.edit().putString("items", a.toString()).apply();
+    }
+    void setExpiry(int i, long time) throws JSONException {
+        JSONArray a = list();
+        a.getJSONObject(i).put("expires", time);
+        p.edit().putString("items", a.toString()).apply();
+    }
     void delete(int i) throws JSONException {
         JSONArray a = list();
         a.remove(i);
@@ -74,3 +85,4 @@ class Vault {
     }
     private static String b64(byte[] x) { return Base64.encodeToString(x, Base64.NO_WRAP); }
 }
+
