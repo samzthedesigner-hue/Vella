@@ -16,25 +16,34 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
-      - name: Restore signing key from Actions secrets
+      - name: Signing key
         env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
-          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          PRIVATE: ${{ github.event.repository.private }}
         run: |
           set -euo pipefail
-          [ -n "$KEYSTORE_B64" ] || { echo "Missing KEYSTORE_B64 Actions secret"; exit 1; }
-          [ -n "$KEYSTORE_PASS" ] || { echo "Missing KEYSTORE_PASS Actions secret"; exit 1; }
-          echo "::add-mask::$KEYSTORE_PASS"
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > app/release.jks
-          keytool -list -keystore app/release.jks -alias vella -storepass "$KEYSTORE_PASS" >/dev/null
-          printf 'KS_PASS=%s\n' "$KEYSTORE_PASS" >> "$GITHUB_ENV"
+          [ "$PRIVATE" = true ] || { echo "Make the repo private"; exit 1; }
+          if [ ! -f signing/release.jks ]; then
+            mkdir -p signing
+            openssl rand -hex 24 > signing/pass
+            keytool -genkeypair -keystore signing/release.jks -alias vella -keyalg RSA \\
+              -keysize 3072 -validity 10000 -dname CN=Vella \\
+              -storepass "$(cat signing/pass)" -keypass "$(cat signing/pass)"
+            git config user.name vella-ci
+            git config user.email ci@users.noreply.github.com
+            git add -f signing
+            git commit -m "Add signing key"
+            git push
+          fi
+          cp signing/release.jks app/release.jks
+          echo "::add-mask::$(cat signing/pass)"
+          echo "KS_PASS=$(cat signing/pass)" >> "$GITHUB_ENV"
       - name: Build llama-server
         run: |
           git clone --depth 1 -b "$LLAMA_TAG" https://github.com/ggml-org/llama.cpp
-          cmake -S llama.cpp -B llama.cpp/build \
-            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DCMAKE_BUILD_TYPE=Release \
-            -DBUILD_SHARED_LIBS=OFF -DGGML_OPENMP=OFF -DGGML_NATIVE=OFF \
+          cmake -S llama.cpp -B llama.cpp/build \\
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \\
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DCMAKE_BUILD_TYPE=Release \\
+            -DBUILD_SHARED_LIBS=OFF -DGGML_OPENMP=OFF -DGGML_NATIVE=OFF \\
             -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_BUILD_TESTS=OFF
           cmake --build llama.cpp/build --target llama-server -j4
           mkdir -p app/src/main/jniLibs/arm64-v8a
@@ -46,9 +55,9 @@ jobs:
         run: |
           git clone --depth 1 -b v2.108.0 https://github.com/cli/cli gh-cli
           cd gh-cli
-          GOTOOLCHAIN=auto GOOS=android GOARCH=arm64 CGO_ENABLED=1 \
-            CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang" \
-            go build -trimpath -ldflags "-s -w -X github.com/cli/cli/v2/internal/build.Version=2.108.0" \
+          GOTOOLCHAIN=auto GOOS=android GOARCH=arm64 CGO_ENABLED=1 \\
+            CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang" \\
+            go build -trimpath -ldflags "-s -w -X github.com/cli/cli/v2/internal/build.Version=2.108.0" \\
             -o ../app/src/main/jniLibs/arm64-v8a/libgh.so ./cmd/gh
       - name: Fetch and verify model
         run: |
@@ -61,6 +70,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          printf 'source: %s\nsha256: %s\nruntime: llama.cpp %s\nlicense: Apache-2.0\n' \
+          printf 'source: %s\\nsha256: %s\\nruntime: llama.cpp %s\\nlicense: Apache-2.0\\n' \\
             "$MODEL_URL" "$MODEL_SHA" "$LLAMA_TAG" > model-manifest.txt
           gh release create "v${{ github.run_number }}" app/build/outputs/apk/release/app-release.apk model-manifest.txt --title "Vella v${{ github.run_number }}"
