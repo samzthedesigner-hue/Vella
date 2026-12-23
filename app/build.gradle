@@ -1,0 +1,26 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.luminalabs.Vella'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.luminalabs.Vella'
+        minSdk 30
+        targetSdk 34
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger())
+        versionName '0.3'
+        buildConfigField 'String', 'MODEL_SHA', "\"${System.getenv('MODEL_SHA') ?: ''}\""
+    }
+    buildFeatures { buildConfig true }
+    signingConfigs {
+        release {
+            storeFile file('release.jks')
+            storePassword System.getenv('KS_PASS')
+            keyAlias 'vella'
+            keyPassword System.getenv('KS_PASS')
+        }
+    }
+    buildTypes { release { signingConfig signingConfigs.release } }
+    androidResources { noCompress 'gguf' }
+    packaging { jniLibs { useLegacyPackaging true } }
+}
+dependencies { implementation 'androidx.biometric:biometric:1.1.0' }
