@@ -18,22 +18,14 @@ jobs:
         with: { gradle-version: '8.9' }
       - name: Signing key
         env:
-          GH_TOKEN: ${{ secrets.SECRETS_PAT }}
           KS: ${{ secrets.KEYSTORE_B64 }}
           PASS: ${{ secrets.KEYSTORE_PASS }}
         run: |
-          if [ -z "$KS" ]; then
-            [ -n "$GH_TOKEN" ] || { echo "Add the SECRETS_PAT secret"; exit 1; }
-            PASS=$(openssl rand -hex 24)
-            echo "::add-mask::$PASS"
-            keytool -genkeypair -keystore app/release.jks -alias vella -keyalg RSA \
-              -keysize 3072 -validity 10000 -dname CN=Vella \
-              -storepass "$PASS" -keypass "$PASS"
-            printf %s "$PASS" | gh secret set KEYSTORE_PASS
-            base64 -w0 app/release.jks | gh secret set KEYSTORE_B64
-          else
-            echo "$KS" | base64 -d > app/release.jks
-          fi
+          [ -n "$KS" ] && [ -n "$PASS" ] || { echo "Add KEYSTORE_B64 and KEYSTORE_PASS"; exit 1; }
+          echo "$KS" | tr -d ' \r\n' | base64 -d > app/release.jks
+          PASS=$(printf %s "$PASS" | tr -d '\r\n')
+          keytool -certreq -keystore app/release.jks -alias vella \
+            -storepass "$PASS" -keypass "$PASS" > /dev/null
           echo "KS_PASS=$PASS" >> $GITHUB_ENV
       - name: Build llama-server
         run: |
@@ -53,7 +45,7 @@ jobs:
           curl -fL --retry 3 -o app/src/main/assets/model.gguf "$MODEL_URL"
           echo "$MODEL_SHA  app/src/main/assets/model.gguf" | sha256sum -c
       - name: Build
-        run: gradle :app:assembleRelease
+        run: gradle :app:testReleaseUnitTest :app:assembleRelease
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
