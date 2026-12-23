@@ -32,6 +32,7 @@ jobs:
             git add -f signing && git commit -m "Add signing key" && git push
           fi
           cp signing/release.jks app/release.jks
+          echo "::add-mask::$(cat signing/pass)"
           echo "KS_PASS=$(cat signing/pass)" >> $GITHUB_ENV
       - name: Build llama-server
         run: |
