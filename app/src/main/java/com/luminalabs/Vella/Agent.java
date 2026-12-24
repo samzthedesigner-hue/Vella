@@ -148,7 +148,7 @@ class Agent {
         for (int i = 0; i < items.length(); i++)
             if (items.getJSONObject(i).getString("name").equals("GitHub key")) item = items.getJSONObject(i);
         if (item == null) return "Connect GitHub first";
-        if (!approve("Run gh " + arg + " with your GitHub key?") || !Unlock.await(a)) return "Denied";
+        if (!approve("Run gh " + arg + " with your GitHub key?")) return "Denied";
         String key = vault.open(item);
         List<String> command = new ArrayList<>();
         command.add(a.getApplicationInfo().nativeLibraryDir + "/libgh.so");
@@ -181,7 +181,6 @@ class Agent {
             if (name.equals(host + " access token")) header = "Authorization";
             if (header == null) continue;
             if (!approve("Use " + name + " for " + method + " " + url + "?")) break;
-            if (!Unlock.await(a)) return "Denied";
             String key = vault.open(item);
             db.log("Used " + name + " on " + host);
             return http(method, url, body, new String[]{header, key}).replace(key, "[redacted]");
