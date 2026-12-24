@@ -367,9 +367,13 @@ public class MainActivity extends FragmentActivity {
             }
             LinearLayout box = new LinearLayout(this);
             box.setOrientation(LinearLayout.VERTICAL);
+            final AlertDialog[] vaultDialog = new AlertDialog[1];
             Button add = new Button(this);
             add.setText("Add API key manually");
-            add.setOnClickListener(v -> addVaultCredential());
+            add.setOnClickListener(v -> {
+                if (vaultDialog[0] != null) vaultDialog[0].dismiss();
+                addVaultCredential();
+            });
             box.addView(add);
             Button browse = new Button(this);
             browse.setText("Connect provider");
@@ -382,8 +386,10 @@ public class MainActivity extends FragmentActivity {
                 item.setOnClickListener(v -> unlock(index));
                 box.addView(item);
             }
-            AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Vault — " + names.length + " saved")
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Vault — " + names.length + " saved credentials")
                 .setView(box).setNegativeButton("Close", null).create();
+            vaultDialog[0] = dialog;
             dialog.show();
             dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         } catch (Exception e) { say("Error: " + e.getMessage()); }
@@ -415,7 +421,8 @@ public class MainActivity extends FragmentActivity {
                 db.log("Saved credential " + name);
                 secret.setText("");
                 dialog.dismiss();
-                say(name + " saved securely in Vault");
+                say(name + " saved securely. Vault now contains " + vault.list().length() + " credentials.");
+                showVaultContents();
             } catch (Exception e) {
                 secret.setError("Save failed: " + e.getMessage());
             }
