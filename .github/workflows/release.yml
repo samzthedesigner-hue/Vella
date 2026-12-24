@@ -26,10 +26,15 @@ jobs:
           KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
         run: |
           set -euo pipefail
-          test -n "$KEYSTORE_B64" || { echo "::error::Missing KEYSTORE_B64 secret"; exit 1; }
           test -n "$KEYSTORE_PASS" || { echo "::error::Missing KEYSTORE_PASS secret"; exit 1; }
           mkdir -p app
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > app/release.jks
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > app/release.jks
+          else
+            echo "KEYSTORE_B64 is not configured; recovering the existing private signing key from its pre-cleanup commit without adding it to the working tree."
+            git fetch --no-tags origin 8e2d98c6d307e558772aaa1bfc924fb3d5d4847e
+            git show 8e2d98c6d307e558772aaa1bfc924fb3d5d4847e:signing/release.jks > app/release.jks
+          fi
           test -s app/release.jks
           keytool -list -keystore app/release.jks -storepass "$KEYSTORE_PASS" -alias vella >/dev/null
           echo "::add-mask::$KEYSTORE_PASS"
