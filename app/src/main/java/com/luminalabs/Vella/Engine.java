@@ -30,6 +30,7 @@ class Engine {
             return cloud(activity, system, text, json);
         } catch (Exception e) {
             cloudFailure = e;
+            activity.providerNotice("GROQ", e.getMessage());
         }
         if (!activity.getSharedPreferences("settings", 0).getBoolean("local_fallback", true))
             throw cloudFailure;
