@@ -107,6 +107,7 @@ public class MainActivity extends FragmentActivity {
         if (id < 0) { say("Nothing to resume"); return; }
         if (resume) db.status(id, "Running");
         say("Vella: working...");
+        try { TaskService.start(this); } catch (Exception ignored) {}
         new Thread(() -> {
             String out, state = "Completed";
             try { out = new Agent(this, db, id).handle(resume ? null : t); }
@@ -116,6 +117,7 @@ public class MainActivity extends FragmentActivity {
                 providerNotice("GROQ", e.getMessage());
             }
             db.status(id, state);
+            try { TaskService.stop(getApplicationContext()); } catch (Exception ignored) {}
             String o = out;
             if (getSharedPreferences("settings", 0).getBoolean("voice_output", false)
                     && state.equals("Completed") && !o.isEmpty()) speakCalm(o);
