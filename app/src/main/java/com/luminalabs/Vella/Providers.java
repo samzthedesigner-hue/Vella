@@ -9,6 +9,7 @@ class Providers {
       {"OpenAI","https://platform.openai.com/api-keys","openai.com","https://api.openai.com/v1/models","Authorization"},
       {"Anthropic","https://platform.claude.com/settings/keys","claude.com,claude.ai,anthropic.com","https://api.anthropic.com/v1/models","x-api-key"},
       {"Gemini","https://aistudio.google.com/apikey","","https://generativelanguage.googleapis.com/v1beta/models","x-goog-api-key"},
+      {"Groq","https://console.groq.com/keys","groq.com","https://api.groq.com/openai/v1/models","Authorization"},
       {"Cloudflare","https://dash.cloudflare.com/profile/api-tokens","cloudflare.com","https://api.cloudflare.com/client/v4/user/tokens/verify","Authorization"},
       {"Supabase","https://supabase.com/dashboard/account/tokens","supabase.com","https://api.supabase.com/v1/projects","Authorization"},
       {"Render","https://dashboard.render.com/u/settings#api-keys","render.com","https://api.render.com/v1/owners","Authorization"},
@@ -17,4 +18,3 @@ class Providers {
       {"Stripe","https://dashboard.stripe.com/apikeys","stripe.com","https://api.stripe.com/v1/balance","Authorization"}
     };
 }
-
