@@ -39,7 +39,13 @@ public class BrowserActivity extends FragmentActivity {
         web.getSettings().setDomStorageEnabled(true);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest r) {
-                String nextHost = Guard.host(r.getUrl().toString());
+                Uri nextUri = r.getUrl();
+                if ("vella".equals(nextUri.getScheme()) && "oauth".equals(nextUri.getHost())) {
+                    startActivity(new android.content.Intent(BrowserActivity.this, OAuthActivity.class).setData(nextUri));
+                    finish();
+                    return true;
+                }
+                String nextHost = Guard.host(nextUri.toString());
                 boolean providerSite = Guard.within(nextHost, base);
                 // Keep common identity-provider redirects inside Vella's WebView.
                 boolean identityProvider = Guard.within(nextHost, "google.com")
