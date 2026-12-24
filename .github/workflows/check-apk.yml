@@ -25,13 +25,34 @@ jobs:
             api-level: 36
     name: Install and launch on Android ${{ matrix.android-version }}
     steps:
-      - name: Download latest published APK
+      - name: Download APK produced by the triggering release build
+        if: github.event_name == 'workflow_run'
+        uses: actions/download-artifact@v4
+        with:
+          name: vella-test-apk-${{ github.event.workflow_run.run_number }}
+          path: release-apk
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download latest published APK for manual checks
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
           gh release download --repo "$GITHUB_REPOSITORY" --pattern app-release.apk
+          test -s app-release.apk
+
+      - name: Select APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ]; then
+            APK="$(find release-apk -type f -name app-release.apk -print -quit)"
+            test -n "$APK"
+            cp "$APK" app-release.apk
+          fi
           test -s app-release.apk
 
       - name: Verify APK archive, size, signature and package
