@@ -54,11 +54,12 @@ final class UpdateManager {
                 if (download == null) throw new IOException("Latest GitHub release has no app-release.apk asset.");
                 if (size >= 150000000L) throw new IOException("Update rejected: APK exceeds Vella's 150 MB limit.");
                 String url = download;
+                long apkSize = size;
                 activity.runOnUiThread(() -> new AlertDialog.Builder(activity)
                     .setTitle("Vella update available")
                     .setMessage("Version " + tag + " is available. Download it directly from GitHub and install it?")
                     .setNegativeButton("Later", null)
-                    .setPositiveButton("Update", (d, w) -> install(activity, url, token, size))
+                    .setPositiveButton("Update", (d, w) -> install(activity, url, token, apkSize))
                     .show());
             } catch (Exception e) {
                 String message = e.getMessage() == null ? "Update check failed." : e.getMessage();
@@ -91,6 +92,15 @@ final class UpdateManager {
     }
 
     private static void install(MainActivity activity, String url, String token, long expectedSize) {
+        if (Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) {
+            new AlertDialog.Builder(activity).setTitle("Allow Vella updates")
+                .setMessage("Android needs permission to install updates downloaded by Vella. Enable Allow from this source, then tap Check for updates again.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Open settings", (d, w) -> activity.startActivity(new Intent(
+                    android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + activity.getPackageName())))).show();
+            return;
+        }
         new Thread(() -> {
             int sessionId = -1;
             try {
