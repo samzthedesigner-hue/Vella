@@ -1,0 +1,42 @@
+package com.luminalabs.Vella;
+import android.app.*;
+import android.content.*;
+import android.os.Build;
+
+public final class TaskService extends Service {
+    static final String CHANNEL = "vella_tasks";
+    static final String START = "com.luminalabs.Vella.TASK_START";
+    static final String STOP = "com.luminalabs.Vella.TASK_STOP";
+    @Override public void onCreate() {
+        super.onCreate();
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel c = new NotificationChannel(CHANNEL, "Vella tasks",
+                NotificationManager.IMPORTANCE_LOW);
+            c.setDescription("Shows when Vella is working in the background");
+            getSystemService(NotificationManager.class).createNotificationChannel(c);
+        }
+    }
+    @Override public int onStartCommand(Intent intent, int flags, int id) {
+        if (intent != null && STOP.equals(intent.getAction())) {
+            stopForeground(true);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26
+            ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
+        Notification n = b.setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle("Vella is working")
+            .setContentText("Your task is running; you can return to the app.")
+            .setOngoing(true).setOnlyAlertOnce(true).build();
+        startForeground(41, n);
+        return START_STICKY;
+    }
+    static void start(Context c) {
+        Intent i = new Intent(c, TaskService.class).setAction(START);
+        if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
+    }
+    static void stop(Context c) {
+        c.startService(new Intent(c, TaskService.class).setAction(STOP));
+    }
+    @Override public android.os.IBinder onBind(Intent i) { return null; }
+}
