@@ -14,7 +14,16 @@ jobs:
   check:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - android-version: "11 (API 30)"
+            api-level: ${{ matrix.api-level }}
+          - android-version: "16 (API 36)"
+            api-level: 36
+    name: Install and launch on Android ${{ matrix.android-version }}
     steps:
       - name: Download latest published APK
         env:
