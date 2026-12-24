@@ -42,5 +42,21 @@ public final class TaskService extends Service {
     static void stop(Context c) {
         c.stopService(new Intent(c, TaskService.class));
     }
+    static void completed(Context c, boolean success) {
+        Intent open = new Intent(c, MainActivity.class)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent tap = PendingIntent.getActivity(c, 42, open,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26
+            ? new Notification.Builder(c, CHANNEL) : new Notification.Builder(c);
+        Notification n = b.setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle(success ? "Vella task completed" : "Vella task needs attention")
+            .setContentText(success ? "Your task has finished." : "Your task stopped with an error.")
+            .setContentIntent(tap).setAutoCancel(true).build();
+        getManager(c).notify(42, n);
+    }
+    private static NotificationManager getManager(Context c) {
+        return (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+    }
     @Override public android.os.IBinder onBind(Intent i) { return null; }
 }
