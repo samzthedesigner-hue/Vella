@@ -34,6 +34,11 @@ public class SettingsActivity extends Activity {
             prefs.edit().putBoolean("offline", on).apply();
             toast("Offline mode " + (on ? "on" : "off"));
         });
+        add(root, "Local model fallback on/off", () -> {
+            boolean on = !prefs.getBoolean("local_fallback", true);
+            prefs.edit().putBoolean("local_fallback", on).apply();
+            toast("Local model fallback " + (on ? "on" : "off"));
+        });
         add(root, "Task history", () -> list("Tasks",
             "SELECT status, goal FROM task ORDER BY id DESC LIMIT 100"));
         add(root, "Audit history", () -> list("Audit",
