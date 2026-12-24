@@ -29,6 +29,7 @@ public class MainActivity extends FragmentActivity {
     private Db db;
     private long left;
     private boolean prompting;
+    private volatile String lastAssistantText = "";
 
     @Override protected void onStart() {
         super.onStart();
@@ -79,6 +80,9 @@ public class MainActivity extends FragmentActivity {
             say("You: " + t);
             handle(t);
         });
+        button(root, "Copy displayed text", this::copyDisplayedText);
+        button(root, "Ask Groq for feedback", this::askGroqForFeedback);
+        button(root, "Check for updates", () -> UpdateManager.check(this));
         button(root, "Vault", this::showVault);
         button(root, "Connect provider", () -> {
             if (db.enabled("providers"))
@@ -127,9 +131,62 @@ public class MainActivity extends FragmentActivity {
             String o = out;
             if (getSharedPreferences("settings", 0).getBoolean("voice_output", false)
                     && state.equals("Completed") && !o.isEmpty()) speakCalm(o);
+            if (state.equals("Completed")) lastAssistantText = o;
             runOnUiThread(() -> say("Vella: " + o));
         }).start();
     }
+    private void copyDisplayedText() {
+        String text = lastAssistantText == null ? "" : lastAssistantText.trim();
+        if (text.isEmpty()) {
+            Toast.makeText(this, "There is no Vella response to copy yet.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        ClipboardManager clipboard = getSystemService(ClipboardManager.class);
+        clipboard.setPrimaryClip(ClipData.newPlainText("Vella response", text));
+        Toast.makeText(this, "Displayed response copied.", Toast.LENGTH_SHORT).show();
+    }
+
+    private void askGroqForFeedback() {
+        EditText issue = new EditText(this);
+        issue.setMinLines(4);
+        issue.setGravity(Gravity.TOP | Gravity.START);
+        issue.setHint("Describe the issue or paste the text you want Groq to review.");
+        if (lastAssistantText != null && !lastAssistantText.trim().isEmpty())
+            issue.setText(lastAssistantText);
+        LinearLayout form = new LinearLayout(this);
+        form.setPadding(24, 8, 24, 8);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.addView(issue, new LinearLayout.LayoutParams(-1, -2));
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Ask Groq")
+            .setMessage("Send this text to Groq for feedback? API keys and Vault credentials are never included.")
+            .setView(form).setNegativeButton("Cancel", null)
+            .setPositiveButton("Send", null).create();
+        dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b -> {
+            String prompt = issue.getText().toString().trim();
+            if (prompt.isEmpty()) { issue.setError("Enter the issue or text to review."); return; }
+            dialog.dismiss();
+            say("Groq: reviewing your feedback request...");
+            new Thread(() -> {
+                String answer;
+                try {
+                    answer = Engine.askGroqOnly(this,
+                        "You are Groq providing a technical review for the Vella Android assistant. "
+                        + "Analyse the user's reported issue or supplied text, identify likely causes, "
+                        + "give actionable feedback and distinguish facts from assumptions. "
+                        + "Do not request or expose API keys, tokens, passwords, or other secrets.",
+                        prompt);
+                } catch (Exception e) {
+                    answer = "Groq feedback request failed: " + (e.getMessage() == null ? "Unknown error" : e.getMessage());
+                    providerNotice("GROQ", e.getMessage());
+                }
+                String result = answer;
+                if (!answer.startsWith("Groq feedback request failed:")) lastAssistantText = answer;
+                runOnUiThread(() -> say("Groq feedback: " + result));
+            }).start();
+        }));
+        dialog.show();
+    }
+
     void providerFallback(String message) { say(message); }
 
     private void chooseVoiceAgent() {
