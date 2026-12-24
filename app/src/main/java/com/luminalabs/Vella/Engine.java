@@ -1,5 +1,4 @@
 package com.luminalabs.Vella;
-import android.content.Context;
 import org.json.*;
 import java.io.*;
 import java.net.*;
@@ -48,9 +47,11 @@ class Engine {
 
         int status = h.getResponseCode();
         InputStream stream = status < 400 ? h.getInputStream() : h.getErrorStream();
-        String response;
-        try (java.util.Scanner scanner = new java.util.Scanner(stream, "UTF-8")) {
-            response = scanner.useDelimiter("\\A").hasNext() ? scanner.next() : "";
+        String response = "";
+        if (stream != null) {
+            try (java.util.Scanner scanner = new java.util.Scanner(stream, "UTF-8")) {
+                response = scanner.useDelimiter("\\A").hasNext() ? scanner.next() : "";
+            }
         }
         if (status < 200 || status >= 300)
             throw new IOException("Groq API HTTP " + status + ": " + response.substring(0, Math.min(response.length(), 1200)));
