@@ -29,16 +29,6 @@ public class SettingsActivity extends Activity {
             new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 1));
         add(root, "Session lock seconds (0 = off)", () -> number("lock"));
         add(root, "Clipboard clear seconds", () -> number("clip"));
-        add(root, "Privacy: offline mode on/off", () -> {
-            boolean on = !prefs.getBoolean("offline", false);
-            prefs.edit().putBoolean("offline", on).apply();
-            toast("Offline mode " + (on ? "on" : "off"));
-        });
-        add(root, "Local model fallback on/off", () -> {
-            boolean on = !prefs.getBoolean("local_fallback", true);
-            prefs.edit().putBoolean("local_fallback", on).apply();
-            toast("Local model fallback " + (on ? "on" : "off"));
-        });
         add(root, "Task history", () -> list("Tasks",
             "SELECT status, goal FROM task ORDER BY id DESC LIMIT 100"));
         add(root, "Audit history", () -> list("Audit",
