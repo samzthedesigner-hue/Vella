@@ -48,6 +48,9 @@ public class MainActivity extends FragmentActivity {
     }
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 73);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         vault = new Vault(this);
         db = new Db(this);
