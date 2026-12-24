@@ -315,8 +315,17 @@ public class MainActivity extends FragmentActivity {
             browse.setText("Connect provider");
             browse.setOnClickListener(v -> startActivity(new Intent(this, ProviderActivity.class)));
             box.addView(browse);
-            new AlertDialog.Builder(this).setTitle("Vault — " + names.length + " saved")
-                .setView(box).setItems(names, (d, i) -> unlock(i)).setNegativeButton("Close", null).show();
+            for (int i = 0; i < names.length; i++) {
+                final int index = i;
+                Button item = new Button(this);
+                item.setText(names[i]);
+                item.setOnClickListener(v -> unlock(index));
+                box.addView(item);
+            }
+            AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Vault — " + names.length + " saved")
+                .setView(box).setNegativeButton("Close", null).create();
+            dialog.show();
+            dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         } catch (Exception e) { say("Error: " + e.getMessage()); }
     }
     private void addVaultCredential() {
