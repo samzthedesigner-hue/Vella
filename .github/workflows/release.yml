@@ -127,7 +127,6 @@ jobs:
             app-release.sha256
           retention-days: 7
       - name: Publish verified APK
-        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
