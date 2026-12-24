@@ -23,10 +23,10 @@ public class ProviderActivity extends Activity {
     private void show(String[] provider) {
         p = provider;
         new AlertDialog.Builder(this).setTitle(p[0] + " setup")
-            .setMessage("Vella will open the provider's official page in your browser. "
-                + "Sign in with Google or another account, complete CAPTCHA or other human verification, "
-                + "and create your API key there. Google sign-in is not supported inside embedded WebViews. "
-                + "When finished, return to Vella and copy the key to the Vault.")
+            .setMessage("Vella will open the provider's official page inside Vella. "
+                + "Sign in, complete any supported verification, and create your API key in Vella's built-in browser. "
+                + "When finished, return here and copy the key into the encrypted Vault. "
+                + "Vella will not launch Chrome or another external browser.")
             .setPositiveButton("Continue", null).show();
 
         LinearLayout root = new LinearLayout(this);
@@ -34,7 +34,7 @@ public class ProviderActivity extends Activity {
         root.setPadding(20, 12, 20, 12);
 
         Button open = new Button(this);
-        open.setText("Sign in / continue in browser");
+        open.setText("Sign in inside Vella");
         open.setOnClickListener(v -> openProviderPage());
         root.addView(open);
 
@@ -53,11 +53,12 @@ public class ProviderActivity extends Activity {
 
     private void openProviderPage() {
         try {
-            Intent browser = new Intent(Intent.ACTION_VIEW, Uri.parse(p[1]));
-            browser.addCategory(Intent.CATEGORY_BROWSABLE);
+            Intent browser = new Intent(this, BrowserActivity.class)
+                .setData(Uri.parse(p[1]))
+                .putExtra("goal", "Sign in to " + p[0] + " and create an API key. Keep the entire process inside Vella.");
             startActivity(browser);
         } catch (Exception e) {
-            toast("No browser is available to open the provider page.");
+            toast("Vella's built-in browser could not open the provider page: " + e.getMessage());
         }
     }
 
@@ -96,7 +97,7 @@ public class ProviderActivity extends Activity {
                 vault.setField(last, "source", p[1]);
                 if (scopes != null) vault.setField(last, "scopes", scopes);
                 new Db(this).log("Saved " + p[0] + " key: " + state);
-                msg = "Saved securely in Vault (" + state + ").";
+                msg = "Saved securely in Vault (" + state + "). Total credentials: " + vault.list().length() + ".";
             } catch (Exception e) {
                 msg = "Save failed: " + e.getClass().getSimpleName() + " — " + e.getMessage();
             }
