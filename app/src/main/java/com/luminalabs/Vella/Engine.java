@@ -3,66 +3,62 @@ import android.content.Context;
 import org.json.*;
 import java.io.*;
 import java.net.*;
-import java.security.*;
-import java.util.UUID;
 
 class Engine {
-    private static Process proc;
-    private static int port;
-    private static final String TOKEN = UUID.randomUUID().toString();
+    private static final String ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
+    private static final String MODEL = "openai/gpt-oss-120b";
 
-    private static File model(Context c) throws Exception {
-        File out = new File(c.getFilesDir(), BuildConfig.MODEL_SHA + ".gguf");
-        if (out.exists()) return out;
-        File part = new File(out.getPath() + ".part");
-        MessageDigest md = MessageDigest.getInstance("SHA-256");
-        try (InputStream in = new DigestInputStream(c.getAssets().open("model.gguf"), md);
-             OutputStream os = new FileOutputStream(part)) {
-            byte[] b = new byte[1 << 20];
-            for (int n; (n = in.read(b)) > 0; ) os.write(b, 0, n);
+    private static String key(MainActivity activity) throws Exception {
+        Vault vault = new Vault(activity);
+        JSONArray items = vault.list();
+        JSONObject item = null;
+        for (int i = items.length() - 1; i >= 0; i--) {
+            JSONObject candidate = items.getJSONObject(i);
+            if ("Groq key".equals(candidate.optString("name"))) {
+                item = candidate;
+                break;
+            }
         }
-        String hex = String.format("%064x", new java.math.BigInteger(1, md.digest()));
-        if (!hex.equals(BuildConfig.MODEL_SHA) || !part.renameTo(out))
-            throw new IOException("Model verification failed");
-        return out;
+        if (item == null) throw new IOException("Connect Groq first: add a Groq API key in Connect provider");
+        if (!Unlock.await(activity)) throw new IOException("Vault unlock cancelled");
+        return vault.open(item);
     }
-    private static synchronized void start(Context c) throws Exception {
-        if (proc != null && proc.isAlive()) return;
-        String path = model(c).getPath();
-        try (ServerSocket s = new ServerSocket(0)) { port = s.getLocalPort(); }
-        proc = new ProcessBuilder(c.getApplicationInfo().nativeLibraryDir + "/libllama_server.so",
-                "-m", path, "-c", "2048", "-t", "4", "--parallel", "1",
-                "--host", "127.0.0.1", "--port", "" + port, "--api-key", TOKEN)
-            .redirectErrorStream(true)
-            .redirectOutput(new File(c.getCacheDir(), "llama.log")).start();
-        for (int i = 0; i < 240 && proc.isAlive(); i++) {
-            try { if (open("/health").getResponseCode() == 200) return; }
-            catch (IOException ignored) {}
-            Thread.sleep(500);
-        }
-        proc.destroy();
-        throw new IOException("Model did not start");
-    }
-    private static HttpURLConnection open(String path) throws IOException {
-        return (HttpURLConnection) new URL("http://127.0.0.1:" + port + path).openConnection();
-    }
-    static synchronized void stop() { if (proc != null) proc.destroy(); proc = null; }
-    static String ask(Context c, String system, String text, boolean json) throws Exception {
-        start(c);
-        JSONObject body = new JSONObject().put("max_tokens", 300).put("messages", new JSONArray()
-            .put(new JSONObject().put("role", "system").put("content", system))
-            .put(new JSONObject().put("role", "user").put("content", text)));
+
+    static String ask(MainActivity activity, String system, String text, boolean json) throws Exception {
+        String apiKey = key(activity);
+        JSONObject body = new JSONObject()
+            .put("model", MODEL)
+            .put("max_completion_tokens", 700)
+            .put("messages", new JSONArray()
+                .put(new JSONObject().put("role", "system").put("content", system))
+                .put(new JSONObject().put("role", "user").put("content", text)));
         if (json) body.put("response_format", new JSONObject().put("type", "json_object"));
-        HttpURLConnection h = open("/v1/chat/completions");
-        h.setReadTimeout(300000);
-        h.setDoOutput(true);
-        h.setRequestProperty("Content-Type", "application/json");
-        h.setRequestProperty("Authorization", "Bearer " + TOKEN);
-        try (OutputStream o = h.getOutputStream()) { o.write(body.toString().getBytes("UTF-8")); }
-        try (java.util.Scanner s = new java.util.Scanner(h.getInputStream(), "UTF-8")) {
-            return new JSONObject(s.useDelimiter("\\A").next()).getJSONArray("choices")
-                .getJSONObject(0).getJSONObject("message").getString("content");
-        }
-    }
-}
 
+        HttpURLConnection h = (HttpURLConnection) new URL(ENDPOINT).openConnection();
+        h.setRequestMethod("POST");
+        h.setInstanceFollowRedirects(false);
+        h.setConnectTimeout(20000);
+        h.setReadTimeout(120000);
+        h.setDoOutput(true);
+        h.setRequestProperty("Authorization", "Bearer " + apiKey);
+        h.setRequestProperty("Content-Type", "application/json");
+        try (OutputStream out = h.getOutputStream()) {
+            out.write(body.toString().getBytes("UTF-8"));
+        }
+
+        int status = h.getResponseCode();
+        InputStream stream = status < 400 ? h.getInputStream() : h.getErrorStream();
+        String response;
+        try (java.util.Scanner scanner = new java.util.Scanner(stream, "UTF-8")) {
+            response = scanner.useDelimiter("\\A").hasNext() ? scanner.next() : "";
+        }
+        if (status < 200 || status >= 300)
+            throw new IOException("Groq API HTTP " + status + ": " + response.substring(0, Math.min(response.length(), 1200)));
+        JSONObject result = new JSONObject(response);
+        JSONArray choices = result.getJSONArray("choices");
+        if (choices.length() == 0) throw new IOException("Groq returned no response");
+        return choices.getJSONObject(0).getJSONObject("message").optString("content", "");
+    }
+
+    static void stop() { }
+}
