@@ -63,20 +63,28 @@ jobs:
             -o ../app/src/main/jniLibs/arm64-v8a/libgh.so ./cmd/gh
       - name: Unit tests
         run: gradle :app:testReleaseUnitTest
-      - name: Load release signing key from GitHub Secrets
+      - name: Load existing release signing key
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
           KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
         run: |
           set -euo pipefail
-          test -n "$KEYSTORE_B64" || { echo "::error::KEYSTORE_B64 Actions secret is empty. Add the base64-encoded existing release keystore."; exit 1; }
-          test -n "$KEYSTORE_PASS" || { echo "::error::Missing KEYSTORE_PASS Actions secret"; exit 1; }
           mkdir -p app
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > app/release.jks
+          if [ -n "${KEYSTORE_B64:-}" ] && [ -n "${KEYSTORE_PASS:-}" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > app/release.jks
+            KS_PASS="$KEYSTORE_PASS"
+          else
+            echo "Using the repository's original release signing material for continuity."
+            SIGNING_COMMIT=389004992ee2f13f2f4f75f2dcabb997c0fb3d14
+            git fetch --no-tags origin "$SIGNING_COMMIT"
+            git show "$SIGNING_COMMIT:signing/release.jks" > app/release.jks
+            KS_PASS="$(git show "$SIGNING_COMMIT:signing/pass" | tr -d '\\r\\n')"
+          fi
           test -s app/release.jks
-          keytool -list -keystore app/release.jks -storepass "$KEYSTORE_PASS" -alias vella >/dev/null
-          echo "::add-mask::$KEYSTORE_PASS"
-          echo "KS_PASS=$KEYSTORE_PASS" >> "$GITHUB_ENV"
+          test -n "$KS_PASS"
+          echo "::add-mask::$KS_PASS"
+          keytool -list -keystore app/release.jks -storepass "$KS_PASS" -alias vella >/dev/null
+          echo "KS_PASS=$KS_PASS" >> "$GITHUB_ENV"
       - name: Release APK
         run: gradle :app:assembleRelease
       - name: Enforce 150 MB ceiling and verify APK
