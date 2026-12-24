@@ -1,4 +1,5 @@
 package com.luminalabs.Vella;
+
 import org.json.*;
 import java.io.*;
 import java.net.*;
@@ -18,12 +19,30 @@ class Engine {
                 break;
             }
         }
-        if (item == null) throw new IOException("Connect Groq first: add a Groq API key in Connect provider");
+        if (item == null) throw new IOException("Groq key not configured");
         if (!Unlock.await(activity)) throw new IOException("Vault unlock cancelled");
         return vault.open(item);
     }
 
     static String ask(MainActivity activity, String system, String text, boolean json) throws Exception {
+        Exception cloudFailure;
+        try {
+            return cloud(activity, system, text, json);
+        } catch (Exception e) {
+            cloudFailure = e;
+        }
+        if (!activity.getSharedPreferences("settings", 0).getBoolean("local_fallback", true))
+            throw cloudFailure;
+        try {
+            activity.runOnUiThread(() -> activity.providerFallback("Groq unavailable; using the on-device model."));
+            return LocalModel.ask(activity, system, text, json);
+        } catch (Exception localFailure) {
+            throw new IOException("Groq unavailable (" + cloudFailure.getMessage()
+                + ") and local model failed (" + localFailure.getMessage() + ")", localFailure);
+        }
+    }
+
+    private static String cloud(MainActivity activity, String system, String text, boolean json) throws Exception {
         String apiKey = key(activity);
         JSONObject body = new JSONObject()
             .put("model", MODEL)
@@ -44,14 +63,11 @@ class Engine {
         try (OutputStream out = h.getOutputStream()) {
             out.write(body.toString().getBytes("UTF-8"));
         }
-
         int status = h.getResponseCode();
         InputStream stream = status < 400 ? h.getInputStream() : h.getErrorStream();
         String response = "";
-        if (stream != null) {
-            try (java.util.Scanner scanner = new java.util.Scanner(stream, "UTF-8")) {
-                response = scanner.useDelimiter("\\A").hasNext() ? scanner.next() : "";
-            }
+        if (stream != null) try (java.util.Scanner scanner = new java.util.Scanner(stream, "UTF-8")) {
+            response = scanner.useDelimiter("\\A").hasNext() ? scanner.next() : "";
         }
         if (status < 200 || status >= 300)
             throw new IOException("Groq API HTTP " + status + ": " + response.substring(0, Math.min(response.length(), 1200)));
@@ -61,5 +77,5 @@ class Engine {
         return choices.getJSONObject(0).getJSONObject("message").optString("content", "");
     }
 
-    static void stop() { }
+    static void stop() { LocalModel.stop(); }
 }
