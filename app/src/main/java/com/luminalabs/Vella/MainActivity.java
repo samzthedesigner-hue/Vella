@@ -120,7 +120,10 @@ public class MainActivity extends FragmentActivity {
                 providerNotice("GROQ", e.getMessage());
             }
             db.status(id, state);
-            try { TaskService.stop(getApplicationContext()); } catch (Exception ignored) {}
+            try {
+                TaskService.completed(getApplicationContext(), state.equals("Completed"));
+                TaskService.stop(getApplicationContext());
+            } catch (Exception ignored) {}
             String o = out;
             if (getSharedPreferences("settings", 0).getBoolean("voice_output", false)
                     && state.equals("Completed") && !o.isEmpty()) speakCalm(o);
