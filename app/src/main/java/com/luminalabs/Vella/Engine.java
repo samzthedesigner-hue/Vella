@@ -50,6 +50,11 @@ class Engine {
     }
 
 
+    // Feedback requests use Groq directly and never silently fall back to SmolLM.
+    static String askGroqOnly(FragmentActivity activity, String system, String text) throws Exception {
+        return cloud(activity, system, text, false);
+    }
+
     private static void fallbackNotice(FragmentActivity activity, String message) {
         if (activity instanceof MainActivity) {
             activity.runOnUiThread(() -> ((MainActivity) activity).providerFallback(message));
