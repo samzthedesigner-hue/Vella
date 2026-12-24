@@ -2,7 +2,7 @@ package com.luminalabs.Vella;
 class Registry {
     static String describe(String name) {
         switch (name) {
-            case "model": return "Plans and answers. On device. No internet.";
+            case "model": return "Plans and answers through the Groq cloud model. Requires internet and a connected Groq API key.";
             case "generate": return "Creates keys locally. No internet.";
             case "providers": return "Opens provider sites and saves keys. Internet. You sign in.";
             case "web": return "Search, fetch and official docs. Internet. Model use needs approval.";
