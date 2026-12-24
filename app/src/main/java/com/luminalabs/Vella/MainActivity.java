@@ -4,6 +4,13 @@ import android.content.*;
 import android.os.*;
 import android.util.Base64;
 import android.view.WindowManager;
+import android.view.Gravity;
+import android.view.animation.AlphaAnimation;
+import android.view.animation.Animation;
+import android.graphics.Color;
+import android.media.MediaPlayer;
+import java.io.*;
+import java.net.*;
 import android.widget.*;
 import androidx.biometric.BiometricPrompt;
 import androidx.fragment.app.FragmentActivity;
@@ -15,6 +22,9 @@ import java.security.spec.*;
 
 public class MainActivity extends FragmentActivity {
     private TextView log;
+    private TextView notice;
+    private MediaPlayer player;
+    private final Handler noticeHandler = new Handler(Looper.getMainLooper());
     private Vault vault;
     private Db db;
     private long left;
@@ -44,6 +54,11 @@ public class MainActivity extends FragmentActivity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(24, 24, 24, 24);
+        notice = new TextView(this);
+        notice.setTextColor(Color.GREEN);
+        notice.setGravity(Gravity.END);
+        notice.setVisibility(android.view.View.GONE);
+        root.addView(notice, new LinearLayout.LayoutParams(-1, -2));
         log = new TextView(this);
         log.setText("Vella\nAsk anything, or use: generate, connect, web, fetch, api, mcp, open, run, plugin.");
         ScrollView scroll = new ScrollView(this);
@@ -67,6 +82,13 @@ public class MainActivity extends FragmentActivity {
                 startActivity(new Intent(this, ProviderActivity.class));
             else say("Providers are turned off");
         });
+        button(root, "Calm voice output: " + (getSharedPreferences("settings", 0).getBoolean("voice_output", false) ? "ON" : "OFF"), () -> {
+            boolean on = !getSharedPreferences("settings", 0).getBoolean("voice_output", false);
+            getSharedPreferences("settings", 0).edit().putBoolean("voice_output", on).apply();
+            say("Calm voice output " + (on ? "enabled" : "disabled"));
+            recreate();
+        });
+        button(root, "Voice agents (Orion / Iris)", this::chooseVoiceAgent);
         button(root, "Settings",
             () -> startActivity(new Intent(this, SettingsActivity.class)));
         setContentView(root);
@@ -88,12 +110,115 @@ public class MainActivity extends FragmentActivity {
         new Thread(() -> {
             String out, state = "Completed";
             try { out = new Agent(this, db, id).handle(resume ? null : t); }
-            catch (Exception e) { out = "Error: " + e.getMessage(); state = "Failed"; }
+            catch (Exception e) {
+                out = "Error: " + e.getMessage();
+                state = "Failed";
+                providerNotice("GROQ", e.getMessage());
+            }
             db.status(id, state);
             String o = out;
+            if (getSharedPreferences("settings", 0).getBoolean("voice_output", false)
+                    && state.equals("Completed") && !o.isEmpty()) speakCalm(o);
             runOnUiThread(() -> say("Vella: " + o));
         }).start();
     }
+    private void chooseVoiceAgent() {
+        String[] names = {"Orion", "Iris"};
+        String[] ids = {"agent_8301m4mvkm43fp3t0g1vqwtdxv75", "agent_0501makv4d7afw1b4gtggz0f8jkw"};
+        new AlertDialog.Builder(this).setTitle("Choose a voice agent").setItems(names, (d, which) ->
+            startActivity(new Intent(this, VoiceActivity.class)
+                .putExtra("agent_id", ids[which]).putExtra("agent_name", names[which]))).show();
+    }
+
+    private void providerNotice(String provider, String detail) {
+        String d = detail == null ? "" : detail.toLowerCase();
+        String label = provider == null ? "PROVIDER" : provider.toUpperCase();
+        boolean quota = d.contains("quota") || d.contains("insufficient_quota")
+            || d.contains("credit") || d.contains("monthly limit") || d.contains("usage limit");
+        boolean rate = d.contains("429") || d.contains("rate limit") || d.contains("too many requests");
+        if (!quota && !rate) return;
+        runOnUiThread(() -> {
+            notice.clearAnimation();
+            notice.setText(label + (quota ? " QUOTA EXHAUSTED" : " RATE LIMITED"));
+            notice.setVisibility(android.view.View.VISIBLE);
+            AlphaAnimation flash = new AlphaAnimation(0.2f, 1f);
+            flash.setDuration(450);
+            flash.setRepeatMode(Animation.REVERSE);
+            flash.setRepeatCount(Animation.INFINITE);
+            notice.startAnimation(flash);
+            noticeHandler.removeCallbacksAndMessages(null);
+            noticeHandler.postDelayed(() -> {
+                notice.clearAnimation();
+                notice.setVisibility(android.view.View.GONE);
+            }, 10000);
+        });
+    }
+
+    private void speakCalm(String text) {
+        new Thread(() -> {
+            File audio = new File(getCacheDir(), "vella-calm.mp3");
+            try {
+                JSONArray items = vault.list();
+                JSONObject credential = null;
+                for (int i = items.length() - 1; i >= 0; i--) {
+                    JSONObject candidate = items.getJSONObject(i);
+                    if ("ElevenLabs key".equals(candidate.optString("name"))) {
+                        credential = candidate;
+                        break;
+                    }
+                }
+                if (credential == null) throw new IOException("Add an ElevenLabs API key in Connect provider");
+                if (!Unlock.await(this)) throw new IOException("Vault unlock cancelled");
+                String apiKey = vault.open(credential);
+                HttpURLConnection h = (HttpURLConnection) new URL(
+                    "https://api.elevenlabs.io/v1/text-to-speech/wr4xdLHuF6YzoF8oYc0H").openConnection();
+                h.setRequestMethod("POST");
+                h.setConnectTimeout(15000);
+                h.setReadTimeout(60000);
+                h.setDoOutput(true);
+                h.setRequestProperty("xi-api-key", apiKey);
+                h.setRequestProperty("Accept", "audio/mpeg");
+                h.setRequestProperty("Content-Type", "application/json");
+                JSONObject body = new JSONObject().put("text", text)
+                    .put("model_id", "eleven_multilingual_v2");
+                try (OutputStream out = h.getOutputStream()) {
+                    out.write(body.toString().getBytes("UTF-8"));
+                }
+                int code = h.getResponseCode();
+                if (code < 200 || code >= 300) {
+                    InputStream err = h.getErrorStream();
+                    String detail = "";
+                    if (err != null) try (java.util.Scanner sc = new java.util.Scanner(err, "UTF-8")) {
+                        detail = sc.useDelimiter("\\A").hasNext() ? sc.next() : "";
+                    }
+                    throw new IOException("ElevenLabs HTTP " + code + ": " + detail);
+                }
+                try (InputStream in = h.getInputStream(); FileOutputStream out = new FileOutputStream(audio)) {
+                    byte[] buffer = new byte[8192];
+                    for (int n; (n = in.read(buffer)) != -1; ) out.write(buffer, 0, n);
+                }
+                runOnUiThread(() -> {
+                    try {
+                        if (player != null) { player.release(); player = null; }
+                        player = new MediaPlayer();
+                        player.setDataSource(audio.getAbsolutePath());
+                        player.setOnPreparedListener(MediaPlayer::start);
+                        player.setOnCompletionListener(p -> { p.release(); player = null; audio.delete(); });
+                        player.prepareAsync();
+                    } catch (Exception e) { providerNotice("ELEVENLABS", e.getMessage()); }
+                });
+            } catch (Exception e) {
+                providerNotice("ELEVENLABS", e.getMessage());
+            }
+        }).start();
+    }
+
+    @Override protected void onDestroy() {
+        if (player != null) { player.release(); player = null; }
+        noticeHandler.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
     void generate(String kind) {
         try {
             if (!kind.equals("vapid")) {
