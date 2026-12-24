@@ -18,6 +18,7 @@ android {
         }
     }
     buildTypes { release { signingConfig signingConfigs.release } }
+    androidResources { noCompress += ['gguf'] }
     packaging { jniLibs { useLegacyPackaging true } }
 }
 dependencies {
