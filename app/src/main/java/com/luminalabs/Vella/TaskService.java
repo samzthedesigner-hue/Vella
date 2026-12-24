@@ -36,7 +36,7 @@ public final class TaskService extends Service {
         if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
     }
     static void stop(Context c) {
-        c.startService(new Intent(c, TaskService.class).setAction(STOP));
+        c.stopService(new Intent(c, TaskService.class));
     }
     @Override public android.os.IBinder onBind(Intent i) { return null; }
 }
