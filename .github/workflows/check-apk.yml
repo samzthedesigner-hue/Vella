@@ -74,7 +74,5 @@ jobs:
             sleep 20
             adb logcat -d -b crash > crash.log
             cat crash.log
-            if grep -Eq "FATAL EXCEPTION|Fatal signal|Process: ${{ steps.apk.outputs.package }}" crash.log; then
-              echo "App crashed during emulator smoke test."
-              exit 1
-            fi
+            ! grep -Eq "FATAL EXCEPTION|Fatal signal|Process: ${{ steps.apk.outputs.package }}" crash.log
+            echo "No fatal crash detected during emulator smoke test."
