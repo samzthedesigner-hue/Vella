@@ -105,11 +105,26 @@ final class UpdateManager {
             int sessionId = -1;
             try {
                 HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                c.setInstanceFollowRedirects(false);
                 c.setConnectTimeout(30000);
                 c.setReadTimeout(120000);
                 c.setRequestProperty("Authorization", "Bearer " + token);
                 c.setRequestProperty("Accept", "application/octet-stream");
                 int code = c.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String location = c.getHeaderField("Location");
+                    c.disconnect();
+                    if (location == null) throw new IOException("GitHub did not provide the APK download location.");
+                    URL redirected = new URL(location);
+                    String host = redirected.getHost().toLowerCase();
+                    if (!(host.equals("github.com") || host.endsWith(".github.com")
+                            || host.endsWith(".githubusercontent.com")))
+                        throw new IOException("GitHub returned an untrusted APK download host.");
+                    c = (HttpURLConnection) redirected.openConnection();
+                    c.setConnectTimeout(30000);
+                    c.setReadTimeout(120000);
+                    code = c.getResponseCode();
+                }
                 if (code < 200 || code >= 300)
                     throw new IOException("GitHub APK download failed (HTTP " + code + ").");
                 PackageInstaller installer = activity.getPackageManager().getPackageInstaller();
