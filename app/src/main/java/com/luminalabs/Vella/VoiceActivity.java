@@ -32,6 +32,7 @@ public class VoiceActivity extends Activity {
         title.setPadding(20, 18, 20, 18);
         root.addView(title);
         web = new WebView(this);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setMediaPlaybackRequiresUserGesture(false);

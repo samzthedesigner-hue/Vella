@@ -82,7 +82,7 @@ public class MainActivity extends FragmentActivity {
                 startActivity(new Intent(this, ProviderActivity.class));
             else say("Providers are turned off");
         });
-        button(root, "Calm voice output: " + (getSharedPreferences("settings", 0).getBoolean("voice_output", false) ? "ON" : "OFF"), () -> {
+        button(root, "Calm AI Assistant voice: " + (getSharedPreferences("settings", 0).getBoolean("voice_output", false) ? "ON" : "OFF"), () -> {
             boolean on = !getSharedPreferences("settings", 0).getBoolean("voice_output", false);
             getSharedPreferences("settings", 0).edit().putBoolean("voice_output", on).apply();
             say("Calm voice output " + (on ? "enabled" : "disabled"));
@@ -150,9 +150,19 @@ public class MainActivity extends FragmentActivity {
             notice.startAnimation(flash);
             noticeHandler.removeCallbacksAndMessages(null);
             noticeHandler.postDelayed(() -> {
-                notice.clearAnimation();
-                notice.setVisibility(android.view.View.GONE);
-            }, 10000);
+                AlphaAnimation fade = new AlphaAnimation(1f, 0f);
+                fade.setDuration(500);
+                fade.setFillAfter(true);
+                fade.setAnimationListener(new Animation.AnimationListener() {
+                    @Override public void onAnimationStart(Animation animation) {}
+                    @Override public void onAnimationRepeat(Animation animation) {}
+                    @Override public void onAnimationEnd(Animation animation) {
+                        notice.clearAnimation();
+                        notice.setVisibility(android.view.View.GONE);
+                    }
+                });
+                notice.startAnimation(fade);
+            }, 9500);
         });
     }
 
@@ -211,6 +221,11 @@ public class MainActivity extends FragmentActivity {
                 });
             } catch (Exception e) {
                 providerNotice("ELEVENLABS", e.getMessage());
+                String message = e.getMessage() == null ? "Voice service unavailable" : e.getMessage();
+                if (!message.toLowerCase().contains("quota") && !message.contains("429")
+                        && !message.toLowerCase().contains("rate limit")) {
+                    runOnUiThread(() -> say("Calm AI Assistant voice unavailable: " + message));
+                }
             }
         }).start();
     }

@@ -25,6 +25,12 @@ class Engine {
     }
 
     static String ask(MainActivity activity, String system, String text, boolean json) throws Exception {
+        boolean localEnabled = activity.getSharedPreferences("settings", 0).getBoolean("local_fallback", true);
+        if (activity.getSharedPreferences("settings", 0).getBoolean("offline", false)) {
+            if (!localEnabled) throw new IOException("Offline mode is enabled but local model fallback is disabled");
+            activity.runOnUiThread(() -> activity.providerFallback("Offline mode: using the on-device model."));
+            return LocalModel.ask(activity, system, text, json);
+        }
         Exception cloudFailure;
         try {
             return cloud(activity, system, text, json);
@@ -32,8 +38,7 @@ class Engine {
             cloudFailure = e;
             activity.providerNotice("GROQ", e.getMessage());
         }
-        if (!activity.getSharedPreferences("settings", 0).getBoolean("local_fallback", true))
-            throw cloudFailure;
+        if (!localEnabled) throw cloudFailure;
         try {
             activity.runOnUiThread(() -> activity.providerFallback("Groq unavailable; using the on-device model."));
             return LocalModel.ask(activity, system, text, json);

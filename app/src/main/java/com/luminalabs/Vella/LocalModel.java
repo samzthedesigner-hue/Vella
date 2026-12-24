@@ -49,14 +49,14 @@ final class LocalModel {
         if (server != null && server.isAlive() && healthy()) return;
         if (server != null) server.destroyForcibly();
         File model = new File(context.getFilesDir(), "smollm2-135m-q3ks.gguf");
-        if (!model.exists() || model.length() != 88201792L || !MODEL_SHA.equals(sha256(model))) {
+        if (!model.exists() || model.length() != 88202080L || !MODEL_SHA.equals(sha256(model))) {
             File temp = new File(context.getFilesDir(), "smollm2-model.tmp");
             try (InputStream in = context.getAssets().open("model.gguf");
                  FileOutputStream out = new FileOutputStream(temp)) {
                 byte[] b = new byte[1024 * 1024];
                 for (int n; (n = in.read(b)) != -1; ) out.write(b, 0, n);
             }
-            if (temp.length() != 88201792L || !MODEL_SHA.equals(sha256(temp))) {
+            if (temp.length() != 88202080L || !MODEL_SHA.equals(sha256(temp))) {
                 temp.delete();
                 throw new IOException("Bundled local model failed integrity verification");
             }
@@ -72,7 +72,11 @@ final class LocalModel {
             "--host", "127.0.0.1",
             "--port", String.valueOf(PORT),
             "--ctx-size", "1024",
+            "--batch-size", "128",
+            "--ubatch-size", "128",
             "--threads", "4",
+            "--threads-batch", "4",
+            "--parallel", "1",
             "--n-gpu-layers", "0")
             .redirectErrorStream(true).redirectOutput(log).start();
         long until = System.currentTimeMillis() + 90000;

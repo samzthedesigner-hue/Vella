@@ -45,7 +45,9 @@ jobs:
             -o app/src/main/assets/model.gguf \
             https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/b57b6475ae6f5f2b1b51c43a1190a64cab325ef4/SmolLM2-135M-Instruct-Q3_K_S.gguf
           echo "7add77b8d3736d6b2fd21dc96e69be026f19bde843e9988b43cef1315fc5eebe  app/src/main/assets/model.gguf" | sha256sum -c
-          test "$(stat -c '%s' app/src/main/assets/model.gguf)" -eq 88201792
+          MODEL_BYTES=$(stat -c '%s' app/src/main/assets/model.gguf)
+          echo "Verified model size: $MODEL_BYTES bytes"
+          test "$MODEL_BYTES" -eq 88202080
       - uses: actions/setup-go@v5
         with:
           go-version: stable
@@ -94,7 +96,18 @@ jobs:
           BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n1)"
           "$BT/zipalign" -c -v 4 "$APK"
           "$BT/apksigner" verify --verbose --print-certs "$APK"
-          "$BT/aapt" dump badging "$APK" | grep -F "package: name='com.luminalabs.Vella'"
+          BADGING=$("$BT/aapt" dump badging "$APK")
+          echo "$BADGING" | grep -F "package: name='com.luminalabs.Vella'"
+          echo "$BADGING" | grep -F "native-code: 'arm64-v8a'"
+          unzip -l "$APK" | grep -F "assets/model.gguf"
+          unzip -l "$APK" | grep -F "lib/arm64-v8a/libllama_server.so"
+          unzip -l "$APK" | grep -F "lib/arm64-v8a/libgh.so"
+          MODEL_SHA_ACTUAL=$(unzip -p "$APK" assets/model.gguf | sha256sum | awk '{print $1}')
+          test "$MODEL_SHA_ACTUAL" = "7add77b8d3736d6b2fd21dc96e69be026f19bde843e9988b43cef1315fc5eebe"
+          if unzip -l "$APK" | grep -qi 'qwen'; then
+            echo "::error::Old Qwen model is still present in the APK."
+            exit 1
+          fi
           sha256sum "$APK" | tee app-release.sha256
           echo "APK_SIZE_BYTES=$SIZE" >> "$GITHUB_ENV"
       - name: Upload verified APK for testing
