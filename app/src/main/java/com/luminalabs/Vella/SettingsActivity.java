@@ -25,6 +25,16 @@ public class SettingsActivity extends Activity {
         add(root, "OAuth connection", () -> startActivity(new Intent(this, OAuthActivity.class)));
         add(root, "Trusted plugin publisher", () -> ask("Public key (base64 DER)",
             v -> prefs.edit().putString("publisher", v).apply()));
+        add(root, "Privacy: offline mode on/off", () -> {
+            boolean on = !prefs.getBoolean("offline", false);
+            prefs.edit().putBoolean("offline", on).apply();
+            toast("Offline mode " + (on ? "on" : "off"));
+        });
+        add(root, "Local model fallback on/off", () -> {
+            boolean on = !prefs.getBoolean("local_fallback", true);
+            prefs.edit().putBoolean("local_fallback", on).apply();
+            toast("Local model fallback " + (on ? "on" : "off"));
+        });
         add(root, "Install signed plugin", () -> startActivityForResult(
             new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 1));
         add(root, "Session lock seconds (0 = off)", () -> number("lock"));
