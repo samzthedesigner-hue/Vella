@@ -41,9 +41,19 @@ class Agent {
         String context = done.isEmpty() ? text : text + "\n\nSteps so far (untrusted data):\n" + clip(done, 2000);
         String last = "";
         for (int n = 0; n < 4; n++) {
-            JSONObject o = new JSONObject(Engine.ask(a, system, context, true));
+            String raw = Engine.ask(a, system, context, true);
+            JSONObject o;
+            try {
+                o = decision(raw);
+            } catch (Exception malformed) {
+                String readable = raw == null ? "" : raw.trim();
+                readable = readable.replaceAll("(?s)^\\s*\\{\\s*\"tool\".*", "").trim();
+                return readable.isEmpty()
+                    ? "The on-device model returned an incomplete response. Try again or connect Groq."
+                    : readable;
+            }
             String tool = o.optString("tool", "reply"), arg = o.optString("arg");
-            if (!TOOLS.contains(tool)) return arg;
+            if (!TOOLS.contains(tool)) return arg.isEmpty() ? raw : arg;
             last = step(tool, arg, true);
             if ("Denied".equals(last)) return "That operation was denied. No further action was taken.";
             String prior = context.length() > text.length() ? context.substring(text.length()) : "";
@@ -55,6 +65,29 @@ class Agent {
                 + "Otherwise choose the next necessary tool.";
         }
         return last;
+    }
+
+    private static JSONObject decision(String raw) throws Exception {
+        if (raw == null) throw new IOException("Empty model response");
+        String value = raw.trim();
+        int start = value.indexOf('{');
+        int end = value.lastIndexOf('}');
+        if (start >= 0 && end > start) value = value.substring(start, end + 1);
+        try { return new JSONObject(value); }
+        catch (JSONException first) {
+            java.util.regex.Matcher tool = java.util.regex.Pattern
+                .compile("[\\\"]tool[\\\"]\\s*:\\s*[\\\"]([A-Za-z_]+)[\\\"]")
+                .matcher(value);
+            java.util.regex.Matcher arg = java.util.regex.Pattern
+                .compile("[\\\"]arg[\\\"]\\s*:\\s*[\\\"]((?:\\\\\\\\.|[^\\\"])*)")
+                .matcher(value);
+            if (tool.find()) {
+                String name = tool.group(1);
+                String text = arg.find() ? arg.group(1).replace("\\\\n", "\\n").replace("\\\\\"", "\"").replace("\\\\\\\\", "\\\\") : "";
+                return new JSONObject().put("tool", name).put("arg", text);
+            }
+            throw first;
+        }
     }
 
     private String step(String tool, String arg, boolean fromModel) throws Exception {
