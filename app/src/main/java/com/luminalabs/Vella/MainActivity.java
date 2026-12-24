@@ -64,6 +64,7 @@ public class MainActivity extends FragmentActivity {
         notice.setVisibility(android.view.View.GONE);
         root.addView(notice, new LinearLayout.LayoutParams(-1, -2));
         log = new TextView(this);
+        log.setTextIsSelectable(true);
         log.setText("Vella\nAsk anything, or use: generate, connect, web, fetch, api, mcp, open, run, plugin.");
         ScrollView scroll = new ScrollView(this);
         scroll.addView(log);
