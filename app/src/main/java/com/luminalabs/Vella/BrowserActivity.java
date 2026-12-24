@@ -2,6 +2,7 @@ package com.luminalabs.Vella;
 import androidx.fragment.app.FragmentActivity;
 import android.app.AlertDialog;
 import android.os.Bundle;
+import android.net.Uri;
 import android.view.WindowManager;
 import android.webkit.*;
 import android.widget.*;
