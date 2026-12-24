@@ -343,6 +343,21 @@ public class MainActivity extends FragmentActivity {
             getSharedPreferences("settings", 0).getInt("clip", 60) * 1000L);
     }
     private void showVault() {
+        new BiometricPrompt(this, getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+            @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                showVaultContents();
+            }
+            @Override public void onAuthenticationError(int code, CharSequence message) {
+                if (code != BiometricPrompt.ERROR_USER_CANCELED
+                        && code != BiometricPrompt.ERROR_NEGATIVE_BUTTON)
+                    Toast.makeText(MainActivity.this, "Vault remains locked.", Toast.LENGTH_SHORT).show();
+            }
+        }).authenticate(new BiometricPrompt.PromptInfo.Builder().setTitle("Unlock Vault")
+            .setSubtitle("Authenticate to view your saved credentials.")
+            .setAllowedAuthenticators(0x800F).build());
+    }
+
+    private void showVaultContents() {
         try {
             JSONArray a = vault.list();
             String[] names = new String[a.length()];
@@ -410,22 +425,16 @@ public class MainActivity extends FragmentActivity {
     }
 
     private void unlock(int i) {
-        new BiometricPrompt(this, getMainExecutor(),
-            new BiometricPrompt.AuthenticationCallback() {
-                @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) {
-                    try {
-                        String v = vault.open(vault.list().getJSONObject(i));
-                        db.log("Vault item opened");
-                        secure(new AlertDialog.Builder(MainActivity.this).setMessage(v)
-                            .setPositiveButton("Copy", (d, w) -> copy(v))
-                            .setNeutralButton("Delete", (d, w) -> {
-                                try { vault.delete(i); db.log("Vault item deleted"); }
-                                catch (Exception e) { say("Delete failed"); }
-                            }));
-                    } catch (Exception e) { say("Error: " + e.getMessage()); }
-                }
-            }).authenticate(new BiometricPrompt.PromptInfo.Builder().setTitle("Unlock credential")
-                .setAllowedAuthenticators(0x800F).build());
+        try {
+            String v = vault.open(vault.list().getJSONObject(i));
+            db.log("Vault item opened");
+            secure(new AlertDialog.Builder(MainActivity.this).setMessage(v)
+                .setPositiveButton("Copy", (d, w) -> copy(v))
+                .setNeutralButton("Delete", (d, w) -> {
+                    try { vault.delete(i); db.log("Vault item deleted"); showVaultContents(); }
+                    catch (Exception e) { say("Delete failed"); }
+                }));
+        } catch (Exception e) { say("Error: " + e.getMessage()); }
     }
 }
 
