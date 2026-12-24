@@ -20,25 +20,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Load release signing key from GitHub Secrets
-        env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
-          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
-        run: |
-          set -euo pipefail
-          test -n "$KEYSTORE_PASS" || { echo "::error::Missing KEYSTORE_PASS secret"; exit 1; }
-          mkdir -p app
-          if [ -n "$KEYSTORE_B64" ]; then
-            printf '%s' "$KEYSTORE_B64" | base64 --decode > app/release.jks
-          else
-            echo "KEYSTORE_B64 is not configured; recovering the existing private signing key from its pre-cleanup commit without adding it to the working tree."
-            git fetch --no-tags origin 8e2d98c6d307e558772aaa1bfc924fb3d5d4847e
-            git show 8e2d98c6d307e558772aaa1bfc924fb3d5d4847e:signing/release.jks > app/release.jks
-          fi
-          test -s app/release.jks
-          keytool -list -keystore app/release.jks -storepass "$KEYSTORE_PASS" -alias vella >/dev/null
-          echo "::add-mask::$KEYSTORE_PASS"
-          echo "KS_PASS=$KEYSTORE_PASS" >> "$GITHUB_ENV"
       - name: Build CPU-only llama.cpp Android runtime
         run: |
           set -euo pipefail
@@ -78,8 +59,24 @@ jobs:
             CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang" \
             go build -trimpath -ldflags "-s -w -X github.com/cli/cli/v2/internal/build.Version=2.108.0" \
             -o ../app/src/main/jniLibs/arm64-v8a/libgh.so ./cmd/gh
-      - name: Unit tests and release APK
-        run: gradle :app:testReleaseUnitTest :app:assembleRelease
+      - name: Unit tests
+        run: gradle :app:testReleaseUnitTest
+      - name: Load release signing key from GitHub Secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_B64" || { echo "::error::KEYSTORE_B64 Actions secret is empty. Add the base64-encoded existing release keystore."; exit 1; }
+          test -n "$KEYSTORE_PASS" || { echo "::error::Missing KEYSTORE_PASS Actions secret"; exit 1; }
+          mkdir -p app
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > app/release.jks
+          test -s app/release.jks
+          keytool -list -keystore app/release.jks -storepass "$KEYSTORE_PASS" -alias vella >/dev/null
+          echo "::add-mask::$KEYSTORE_PASS"
+          echo "KS_PASS=$KEYSTORE_PASS" >> "$GITHUB_ENV"
+      - name: Release APK
+        run: gradle :app:assembleRelease
       - name: Enforce 150 MB ceiling and verify APK
         shell: bash
         run: |
