@@ -34,7 +34,8 @@ class Vault {
         if (store().containsAlias("fingerprint"))
             return (SecretKey) store().getKey("fingerprint", null);
         KeyGenerator g = KeyGenerator.getInstance("HmacSHA256", "AndroidKeyStore");
-        g.init(new KeyGenParameterSpec.Builder("fingerprint", KeyProperties.PURPOSE_SIGN).build());
+        g.init(new KeyGenParameterSpec.Builder("fingerprint", KeyProperties.PURPOSE_SIGN)
+            .setDigests(KeyProperties.DIGEST_SHA256).build());
         return g.generateKey();
     }
     private Cipher rsa(int mode, Key k) throws Exception {
