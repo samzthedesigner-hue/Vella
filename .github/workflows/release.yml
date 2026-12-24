@@ -1,5 +1,7 @@
-name: Release APK
+name: Build and release Vella
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: write
@@ -9,45 +11,68 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
+        with:
+          distribution: temurin
+          java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.9' }
-      - name: Signing key
+        with:
+          gradle-version: '8.9'
+      - name: Load release signing key from GitHub Secrets
         env:
-          PRIVATE: ${{ github.event.repository.private }}
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
         run: |
           set -euo pipefail
-          [ "$PRIVATE" = true ] || { echo "Make the repo private"; exit 1; }
-          if [ ! -f signing/release.jks ]; then
-            mkdir -p signing
-            openssl rand -hex 24 > signing/pass
-            keytool -genkeypair -keystore signing/release.jks -alias vella -keyalg RSA \
-              -keysize 3072 -validity 10000 -dname CN=Vella \
-              -storepass "$(cat signing/pass)" -keypass "$(cat signing/pass)"
-            git config user.name vella-ci
-            git config user.email ci@users.noreply.github.com
-            git add -f signing
-            git commit -m "Add signing key"
-            git push
-          fi
-          cp signing/release.jks app/release.jks
-          echo "::add-mask::$(cat signing/pass)"
-          echo "KS_PASS=$(cat signing/pass)" >> "$GITHUB_ENV"
+          test -n "$KEYSTORE_B64" || { echo "::error::Missing KEYSTORE_B64 secret"; exit 1; }
+          test -n "$KEYSTORE_PASS" || { echo "::error::Missing KEYSTORE_PASS secret"; exit 1; }
+          mkdir -p app
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > app/release.jks
+          test -s app/release.jks
+          keytool -list -keystore app/release.jks -storepass "$KEYSTORE_PASS" -alias vella >/dev/null
+          echo "::add-mask::$KEYSTORE_PASS"
+          echo "KS_PASS=$KEYSTORE_PASS" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5
-        with: { go-version: stable, cache: false }
-      - name: Bundle GitHub CLI
+        with:
+          go-version: stable
+          cache: false
+      - name: Bundle GitHub CLI for Android arm64
         run: |
+          set -euo pipefail
           git clone --depth 1 -b v2.108.0 https://github.com/cli/cli gh-cli
           cd gh-cli
           GOTOOLCHAIN=auto GOOS=android GOARCH=arm64 CGO_ENABLED=1 \
             CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang" \
             go build -trimpath -ldflags "-s -w -X github.com/cli/cli/v2/internal/build.Version=2.108.0" \
             -o ../app/src/main/jniLibs/arm64-v8a/libgh.so ./cmd/gh
-      - name: Build and test
+      - name: Unit tests and release APK
         run: gradle :app:testReleaseUnitTest :app:assembleRelease
-      - name: Release
+      - name: Enforce 150 MB ceiling and verify APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -s "$APK"
+          SIZE=$(stat -c '%s' "$APK")
+          LIMIT=150000000
+          echo "APK size: $SIZE bytes; hard limit: $LIMIT bytes"
+          if [ "$SIZE" -ge "$LIMIT" ]; then
+            echo "::error::Vella APK is $SIZE bytes; the 150 MB hard ceiling is exceeded."
+            exit 1
+          fi
+          unzip -t "$APK"
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n1)"
+          "$BT/zipalign" -c -v 4 "$APK"
+          "$BT/apksigner" verify --verbose --print-certs "$APK"
+          "$BT/aapt" dump badging "$APK" | grep -F "package: name='com.luminalabs.Vella'"
+          sha256sum "$APK" | tee app-release.sha256
+          echo "APK_SIZE_BYTES=$SIZE" >> "$GITHUB_ENV"
+      - name: Publish verified APK
+        if: success()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v${{ github.run_number }}" app/build/outputs/apk/release/app-release.apk \
-            --title "Vella v${{ github.run_number }}"
+          set -euo pipefail
+          gh release create "v${{ github.run_number }}" \
+            app/build/outputs/apk/release/app-release.apk app-release.sha256 \
+            --title "Vella v${{ github.run_number }}" \
+            --notes "Verified APK size: $APK_SIZE_BYTES bytes (hard ceiling: 150,000,000 bytes)."
