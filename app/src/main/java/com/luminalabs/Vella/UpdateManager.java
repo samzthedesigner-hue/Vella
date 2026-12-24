@@ -9,29 +9,18 @@ import android.widget.Toast;
 import org.json.*;
 import java.io.*;
 import java.net.*;
+import java.security.MessageDigest;
+import java.util.Locale;
 
 final class UpdateManager {
     private static final String API = "https://api.github.com/repos/samzthedesigner-hue/Vella/releases/latest";
+    private static final long MAX_APK_BYTES = 150000000L;
     private UpdateManager() {}
 
     static void check(MainActivity activity) {
         new Thread(() -> {
             try {
-                Vault vault = new Vault(activity);
-                JSONArray items = vault.list();
-                JSONObject credential = null;
-                for (int i = items.length() - 1; i >= 0; i--) {
-                    JSONObject candidate = items.getJSONObject(i);
-                    String name = candidate.optString("name").toLowerCase();
-                    if (name.equals("github key") || name.equals("github token")) {
-                        credential = candidate;
-                        break;
-                    }
-                }
-                if (credential == null) throw new IOException("Add a GitHub token to Vella's Vault to check private releases.");
-                if (!Unlock.await(activity)) throw new IOException("Vault unlock cancelled.");
-                String token = vault.open(credential);
-                JSONObject release = requestJson(API, token);
+                JSONObject release = requestJson(API);
                 String tag = release.optString("tag_name");
                 int latest = version(tag);
                 int installed = BuildConfig.VERSION_CODE;
@@ -41,48 +30,45 @@ final class UpdateManager {
                     return;
                 }
                 JSONArray assets = release.optJSONArray("assets");
-                String download = null;
+                String apkUrl = null, checksumUrl = null;
                 long size = -1;
                 if (assets != null) for (int i = 0; i < assets.length(); i++) {
                     JSONObject asset = assets.getJSONObject(i);
-                    if ("app-release.apk".equals(asset.optString("name"))) {
-                        download = asset.optString("browser_download_url");
+                    String name = asset.optString("name");
+                    if ("app-release.apk".equals(name)) {
+                        apkUrl = asset.optString("browser_download_url");
                         size = asset.optLong("size", -1);
-                        break;
+                    } else if ("app-release.sha256".equals(name)) {
+                        checksumUrl = asset.optString("browser_download_url");
                     }
                 }
-                if (download == null) throw new IOException("Latest GitHub release has no app-release.apk asset.");
-                if (size >= 150000000L) throw new IOException("Update rejected: APK exceeds Vella's 150 MB limit.");
-                String url = download;
+                if (apkUrl == null || checksumUrl == null)
+                    throw new IOException("The latest release is missing the APK or its SHA-256 checksum.");
+                if (size <= 0 || size >= MAX_APK_BYTES)
+                    throw new IOException("Update rejected: APK size is missing or reaches Vella's 150 MB limit.");
+                String finalApkUrl = apkUrl, finalChecksumUrl = checksumUrl;
                 long apkSize = size;
                 activity.runOnUiThread(() -> new AlertDialog.Builder(activity)
                     .setTitle("Vella update available")
-                    .setMessage("Version " + tag + " is available. Download it directly from GitHub and install it?")
+                    .setMessage("Version " + tag + " is available. Download and verify it directly from GitHub?")
                     .setNegativeButton("Later", null)
-                    .setPositiveButton("Update", (d, w) -> install(activity, url, token, apkSize))
+                    .setPositiveButton("Update", (d, w) -> install(activity, finalApkUrl, finalChecksumUrl, apkSize))
                     .show());
             } catch (Exception e) {
-                String message = e.getMessage() == null ? "Update check failed." : e.getMessage();
-                activity.runOnUiThread(() -> new AlertDialog.Builder(activity)
-                    .setTitle("Vella update")
-                    .setMessage(message)
-                    .setPositiveButton("OK", null).show());
+                showError(activity, e.getMessage());
             }
         }).start();
     }
 
-    private static JSONObject requestJson(String url, String token) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        c.setConnectTimeout(20000);
-        c.setReadTimeout(30000);
+    private static JSONObject requestJson(String url) throws Exception {
+        HttpURLConnection c = openTrusted(url);
         c.setRequestProperty("Accept", "application/vnd.github+json");
         c.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
-        c.setRequestProperty("Authorization", "Bearer " + token);
         int code = c.getResponseCode();
-        InputStream stream = code < 400 ? c.getInputStream() : c.getErrorStream();
-        String body = read(stream);
+        String body = readText(code < 400 ? c.getInputStream() : c.getErrorStream());
+        c.disconnect();
         if (code < 200 || code >= 300)
-            throw new IOException("GitHub release lookup failed (HTTP " + code + "). Check that the Vault token can read this private repository.");
+            throw new IOException("GitHub release lookup failed (HTTP " + code + "). The repository must be public for token-free updates.");
         return new JSONObject(body);
     }
 
@@ -91,7 +77,7 @@ final class UpdateManager {
         catch (Exception e) { throw new IOException("Unrecognised GitHub release tag: " + tag); }
     }
 
-    private static void install(MainActivity activity, String url, String token, long expectedSize) {
+    private static void install(MainActivity activity, String apkUrl, String checksumUrl, long expectedSize) {
         if (Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) {
             new AlertDialog.Builder(activity).setTitle("Allow Vella updates")
                 .setMessage("Android needs permission to install updates downloaded by Vella. Enable Allow from this source, then tap Check for updates again.")
@@ -104,34 +90,24 @@ final class UpdateManager {
         new Thread(() -> {
             int sessionId = -1;
             try {
-                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-                c.setInstanceFollowRedirects(false);
-                c.setConnectTimeout(30000);
-                c.setReadTimeout(120000);
-                c.setRequestProperty("Authorization", "Bearer " + token);
-                c.setRequestProperty("Accept", "application/octet-stream");
+                HttpURLConnection sumConn = openTrusted(checksumUrl);
+                int sumCode = sumConn.getResponseCode();
+                if (sumCode < 200 || sumCode >= 300) throw new IOException("Could not download the release checksum.");
+                String checksumText = readText(sumConn.getInputStream()).trim();
+                sumConn.disconnect();
+                String expectedSha = checksumText.split("\\s+")[0].toLowerCase(Locale.ROOT);
+                if (!expectedSha.matches("[0-9a-f]{64}"))
+                    throw new IOException("The release SHA-256 checksum is invalid.");
+
+                HttpURLConnection c = openTrusted(apkUrl);
                 int code = c.getResponseCode();
-                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
-                    String location = c.getHeaderField("Location");
-                    c.disconnect();
-                    if (location == null) throw new IOException("GitHub did not provide the APK download location.");
-                    URL redirected = new URL(location);
-                    String host = redirected.getHost().toLowerCase();
-                    if (!(host.equals("github.com") || host.endsWith(".github.com")
-                            || host.endsWith(".githubusercontent.com")))
-                        throw new IOException("GitHub returned an untrusted APK download host.");
-                    c = (HttpURLConnection) redirected.openConnection();
-                    c.setConnectTimeout(30000);
-                    c.setReadTimeout(120000);
-                    code = c.getResponseCode();
-                }
-                if (code < 200 || code >= 300)
-                    throw new IOException("GitHub APK download failed (HTTP " + code + ").");
+                if (code < 200 || code >= 300) throw new IOException("GitHub APK download failed (HTTP " + code + ").");
                 PackageInstaller installer = activity.getPackageManager().getPackageInstaller();
                 PackageInstaller.SessionParams params =
                     new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
                 params.setAppPackageName("com.luminalabs.Vella");
                 sessionId = installer.createSession(params);
+                MessageDigest digest = MessageDigest.getInstance("SHA-256");
                 try (PackageInstaller.Session session = installer.openSession(sessionId);
                      InputStream in = c.getInputStream();
                      OutputStream out = session.openWrite("vella-update.apk", 0, expectedSize)) {
@@ -139,11 +115,14 @@ final class UpdateManager {
                     long total = 0;
                     for (int n; (n = in.read(buffer)) != -1;) {
                         total += n;
-                        if (total >= 150000000L) throw new IOException("Downloaded APK exceeded the 150 MB safety limit.");
+                        if (total >= MAX_APK_BYTES) throw new IOException("Downloaded APK reached Vella's 150 MB safety limit.");
+                        digest.update(buffer, 0, n);
                         out.write(buffer, 0, n);
                     }
-                    if (expectedSize > 0 && total != expectedSize)
-                        throw new IOException("APK download was incomplete. Please retry.");
+                    if (total != expectedSize) throw new IOException("APK download was incomplete. Please retry.");
+                    String actualSha = hex(digest.digest());
+                    if (!expectedSha.equals(actualSha))
+                        throw new IOException("APK checksum verification failed. The update was not installed.");
                     session.fsync(out);
                     Intent result = new Intent(activity, InstallStatusReceiver.class);
                     result.setAction("com.luminalabs.Vella.INSTALL_STATUS");
@@ -151,24 +130,62 @@ final class UpdateManager {
                     if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
                     PendingIntent pending = PendingIntent.getBroadcast(activity, sessionId, result, flags);
                     session.commit(pending.getIntentSender());
+                } finally {
+                    c.disconnect();
                 }
                 activity.runOnUiThread(() -> Toast.makeText(activity,
-                    "GitHub update downloaded. Android will ask you to confirm installation.", Toast.LENGTH_LONG).show());
+                    "GitHub update downloaded and checksum verified. Android will ask you to confirm installation.", Toast.LENGTH_LONG).show());
             } catch (Exception e) {
                 if (sessionId >= 0) try { activity.getPackageManager().getPackageInstaller().abandonSession(sessionId); } catch (Exception ignored) {}
-                String message = e.getMessage() == null ? "Update installation failed." : e.getMessage();
-                activity.runOnUiThread(() -> new AlertDialog.Builder(activity).setTitle("Update failed")
-                    .setMessage(message).setPositiveButton("OK", null).show());
+                showError(activity, e.getMessage());
             }
         }).start();
     }
 
-    private static String read(InputStream in) throws IOException {
-        if (in == null) return "";
+    private static HttpURLConnection openTrusted(String address) throws Exception {
+        URL current = new URL(address);
+        for (int redirects = 0; redirects < 6; redirects++) {
+            String host = current.getHost().toLowerCase(Locale.ROOT);
+            if (!(host.equals("github.com") || host.equals("api.github.com")
+                    || host.endsWith(".github.com") || host.endsWith(".githubusercontent.com")))
+                throw new IOException("GitHub returned an untrusted update host.");
+            HttpURLConnection c = (HttpURLConnection) current.openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(20000);
+            c.setReadTimeout(120000);
+            int code = c.getResponseCode();
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                String location = c.getHeaderField("Location");
+                c.disconnect();
+                if (location == null) throw new IOException("GitHub redirect did not include a destination.");
+                current = new URL(current, location);
+                continue;
+            }
+            return c;
+        }
+        throw new IOException("Too many redirects while contacting GitHub.");
+    }
+
+    private static String readText(InputStream in) throws IOException {
         try (InputStream input = in; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             byte[] b = new byte[8192];
             for (int n; (n = input.read(b)) != -1;) out.write(b, 0, n);
             return out.toString("UTF-8");
         }
+    }
+
+    private static String hex(byte[] bytes) {
+        StringBuilder out = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) out.append(String.format(Locale.ROOT, "%02x", b & 0xff));
+        return out.toString();
+    }
+
+    private static void showError(MainActivity activity, String detail) {
+        String message = detail == null ? "Update check failed." : detail;
+        activity.runOnUiThread(() -> {
+            if (activity.isFinishing()) return;
+            new AlertDialog.Builder(activity).setTitle("Vella update")
+                .setMessage(message).setPositiveButton("OK", null).show();
+        });
     }
 }
