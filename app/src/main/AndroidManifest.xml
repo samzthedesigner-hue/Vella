@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
   <application android:label="Vella" android:allowBackup="false"
       android:networkSecurityConfig="@xml/net"
       android:theme="@style/Vella" android:icon="@mipmap/ic_launcher">
@@ -12,6 +13,7 @@
       </intent-filter>
     </activity>
     <activity android:name=".ProviderActivity"/>
+    <activity android:name=".VoiceActivity"/>
     <activity android:name=".SettingsActivity"/>
     <activity android:name=".ManageActivity"/>
     <activity android:name=".BrowserActivity" android:windowSoftInputMode="adjustResize"/>
