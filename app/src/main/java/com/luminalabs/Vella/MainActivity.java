@@ -27,26 +27,10 @@ public class MainActivity extends FragmentActivity {
     private final Handler noticeHandler = new Handler(Looper.getMainLooper());
     private Vault vault;
     private Db db;
-    private long left;
-    private boolean prompting;
     private volatile String lastAssistantText = "";
 
-    @Override protected void onStart() {
-        super.onStart();
-        int after = getSharedPreferences("settings", 0).getInt("lock", 60);
-        if (prompting || after == 0 || System.currentTimeMillis() - left < after * 1000L) return;
-        prompting = true;
-        getWindow().getDecorView().setVisibility(android.view.View.INVISIBLE);
-        Unlock.then(this, () -> {
-            prompting = false;
-            left = System.currentTimeMillis();
-            getWindow().getDecorView().setVisibility(android.view.View.VISIBLE);
-        }, this::finishAffinity);
-    }
-    @Override protected void onStop() {
-        super.onStop();
-        if (!prompting) left = System.currentTimeMillis();
-    }
+    // The app itself stays accessible. Biometrics are requested only when
+    // the user explicitly opens a protected Vault credential.
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
@@ -246,7 +230,7 @@ public class MainActivity extends FragmentActivity {
                     }
                 }
                 if (credential == null) throw new IOException("Add an ElevenLabs API key in Connect provider");
-                if (!Unlock.await(this)) throw new IOException("Vault unlock cancelled");
+                // Provider voice use must not trigger an unsolicited biometric prompt.
                 String apiKey = vault.open(credential);
                 HttpURLConnection h = (HttpURLConnection) new URL(
                     "https://api.elevenlabs.io/v1/text-to-speech/wr4xdLHuF6YzoF8oYc0H").openConnection();
