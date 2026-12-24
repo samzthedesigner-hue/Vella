@@ -50,10 +50,9 @@ public class OAuthActivity extends Activity {
                     .appendQueryParameter("state", state)
                     .appendQueryParameter("code_challenge", challenge)
                     .appendQueryParameter("code_challenge_method", "S256").build();
-                Intent i = new Intent(Intent.ACTION_VIEW, u);
-                Bundle x = new Bundle();
-                x.putBinder("android.support.customtabs.extra.SESSION", null);
-                startActivity(i.putExtras(x));
+                Intent i = new Intent(this, BrowserActivity.class)
+                    .setData(u).putExtra("goal", "Complete OAuth sign-in inside Vella.");
+                startActivity(i);
             } catch (Exception ex) { toast("Sign in failed"); }
         });
         root.addView(go);
