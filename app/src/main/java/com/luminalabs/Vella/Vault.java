@@ -7,6 +7,7 @@ import java.security.*;
 import java.security.spec.*;
 import javax.crypto.*;
 import javax.crypto.spec.*;
+import java.io.IOException;
 
 class Vault {
     private final SharedPreferences p;
@@ -68,7 +69,13 @@ class Vault {
             .put("created", System.currentTimeMillis()).put("source", state).put("scopes", "unknown");
         JSONArray a = list();
         a.put(o);
-        p.edit().putString("items", a.toString()).commit();
+        if (!p.edit().putString("items", a.toString()).commit())
+            throw new IOException("Android could not persist the encrypted Vault entry");
+        JSONArray verified = list();
+        if (verified.length() != a.length()
+                || !o.optString("fp").equals(verified.getJSONObject(verified.length() - 1).optString("fp")))
+            throw new IOException("Vault save verification failed");
+
     }
     String open(JSONObject o) throws Exception {
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
