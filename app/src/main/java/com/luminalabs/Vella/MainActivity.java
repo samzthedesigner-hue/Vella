@@ -122,6 +122,8 @@ public class MainActivity extends FragmentActivity {
             runOnUiThread(() -> say("Vella: " + o));
         }).start();
     }
+    void providerFallback(String message) { say(message); }
+
     private void chooseVoiceAgent() {
         String[] names = {"Orion", "Iris"};
         String[] ids = {"agent_8301m4mvkm43fp3t0g1vqwtdxv75", "agent_0501makv4d7afw1b4gtggz0f8jkw"};
@@ -130,7 +132,7 @@ public class MainActivity extends FragmentActivity {
                 .putExtra("agent_id", ids[which]).putExtra("agent_name", names[which]))).show();
     }
 
-    private void providerNotice(String provider, String detail) {
+    void providerNotice(String provider, String detail) {
         String d = detail == null ? "" : detail.toLowerCase();
         String label = provider == null ? "PROVIDER" : provider.toUpperCase();
         boolean quota = d.contains("quota") || d.contains("insufficient_quota")
