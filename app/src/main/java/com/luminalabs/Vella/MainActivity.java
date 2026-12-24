@@ -300,10 +300,56 @@ public class MainActivity extends FragmentActivity {
                 JSONObject o = a.getJSONObject(i);
                 names[i] = o.getString("name") + " (" + o.getString("state") + ") ****";
             }
-            secure(new AlertDialog.Builder(this).setTitle("Vault")
-                .setItems(names, (d, i) -> unlock(i)));
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            Button add = new Button(this);
+            add.setText("Add API key manually");
+            add.setOnClickListener(v -> addVaultCredential());
+            box.addView(add);
+            Button browse = new Button(this);
+            browse.setText("Connect provider");
+            browse.setOnClickListener(v -> startActivity(new Intent(this, ProviderActivity.class)));
+            box.addView(browse);
+            new AlertDialog.Builder(this).setTitle("Vault — " + names.length + " saved")
+                .setView(box).setItems(names, (d, i) -> unlock(i)).setNegativeButton("Close", null).show();
         } catch (Exception e) { say("Error: " + e.getMessage()); }
     }
+    private void addVaultCredential() {
+        String[] providers = {"Groq", "ElevenLabs", "GitHub", "OpenAI", "Anthropic", "Gemini", "Hugging Face", "Cloudflare", "Supabase", "Render", "Vercel"};
+        Spinner choice = new Spinner(this);
+        choice.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, providers));
+        EditText secret = new EditText(this);
+        secret.setHint("Paste API key / token");
+        secret.setSingleLine(true);
+        secret.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(24, 8, 24, 8);
+        form.addView(choice);
+        form.addView(secret);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Save encrypted credential")
+            .setView(form).setNegativeButton("Cancel", null).setPositiveButton("Save", null).create();
+        dialog.setOnShowListener(x -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String value = secret.getText().toString().trim();
+            if (value.length() < 8 || value.matches("(?s).*\\s.*")) {
+                secret.setError("Enter a valid key without spaces");
+                return;
+            }
+            String name = providers[choice.getSelectedItemPosition()] + " key";
+            try {
+                vault.save(name, value, "manually saved");
+                db.log("Saved credential " + name);
+                secret.setText("");
+                dialog.dismiss();
+                say(name + " saved securely in Vault");
+            } catch (Exception e) {
+                secret.setError("Save failed: " + e.getMessage());
+            }
+        }));
+        dialog.show();
+        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }
+
     private void unlock(int i) {
         new BiometricPrompt(this, getMainExecutor(),
             new BiometricPrompt.AuthenticationCallback() {
