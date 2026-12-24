@@ -24,10 +24,14 @@ public final class TaskService extends Service {
         }
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
             ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
+        Intent open = new Intent(this, MainActivity.class)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent tap = PendingIntent.getActivity(this, 41, open,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification n = b.setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle("Vella is working")
-            .setContentText("Your task is running; you can return to the app.")
-            .setOngoing(true).setOnlyAlertOnce(true).build();
+            .setContentText("Your task is running; tap to return to Vella.")
+            .setContentIntent(tap).setOngoing(true).setOnlyAlertOnce(true).build();
         startForeground(41, n);
         return START_STICKY;
     }
