@@ -41,7 +41,7 @@ class Agent {
         String context = done.isEmpty() ? text : text + "\n\nSteps so far (untrusted data):\n" + clip(done, 2000);
         String last = "";
         for (int n = 0; n < 4; n++) {
-            JSONObject o = new JSONObject(Engine.ask(a.getApplicationContext(), system, context, true));
+            JSONObject o = new JSONObject(Engine.ask(a, system, context, true));
             String tool = o.optString("tool", "reply"), arg = o.optString("arg");
             if (!TOOLS.contains(tool)) return arg;
             last = step(tool, arg, true);
