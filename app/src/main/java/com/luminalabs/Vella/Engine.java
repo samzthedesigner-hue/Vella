@@ -71,6 +71,10 @@ class Engine {
             provider + (quota ? " QUOTA EXHAUSTED" : " RATE LIMITED"), Toast.LENGTH_LONG).show());
     }
 
+    static String askGroqOnly(FragmentActivity activity, String system, String text) throws Exception {
+        return cloud(activity, system, text, false);
+    }
+
     private static String cloud(FragmentActivity activity, String system, String text, boolean json) throws Exception {
         String apiKey = key(activity);
         JSONObject body = new JSONObject()
