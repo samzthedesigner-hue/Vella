@@ -45,27 +45,41 @@ class Vault {
     }
     JSONArray list() throws JSONException { return new JSONArray(p.getString("items", "[]")); }
 
+    private SecretKey vaultKey() throws Exception {
+        KeyStore ks = store();
+        if (ks.containsAlias("vault_aes")) return (SecretKey) ks.getKey("vault_aes", null);
+        KeyGenerator g = KeyGenerator.getInstance("AES", "AndroidKeyStore");
+        g.init(new KeyGenParameterSpec.Builder("vault_aes",
+            KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes("GCM").setEncryptionPaddings("NoPadding")
+            .setKeySize(256).build());
+        return g.generateKey();
+    }
     void save(String name, String value, String state) throws Exception {
-        KeyGenerator g = KeyGenerator.getInstance("AES");
-        g.init(256);
-        SecretKey k = g.generateKey();
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-        c.init(Cipher.ENCRYPT_MODE, k);
+        c.init(Cipher.ENCRYPT_MODE, vaultKey());
+        byte[] plain = value.getBytes("UTF-8");
         Mac m = Mac.getInstance("HmacSHA256");
         m.init(macKey());
         JSONObject o = new JSONObject().put("name", name).put("state", state)
-            .put("key", b64(rsa(Cipher.ENCRYPT_MODE, publicKey()).doFinal(k.getEncoded())))
-            .put("iv", b64(c.getIV())).put("data", b64(c.doFinal(value.getBytes("UTF-8"))))
-            .put("fp", b64(m.doFinal(value.getBytes("UTF-8"))))
+            .put("format", "aes-gcm-v2").put("iv", b64(c.getIV()))
+            .put("data", b64(c.doFinal(plain))).put("fp", b64(m.doFinal(plain)))
             .put("created", System.currentTimeMillis()).put("source", state).put("scopes", "unknown");
-        p.edit().putString("items", list().put(o).toString()).apply();
+        JSONArray a = list();
+        a.put(o);
+        p.edit().putString("items", a.toString()).commit();
     }
     String open(JSONObject o) throws Exception {
-        byte[] k = rsa(Cipher.DECRYPT_MODE, store().getKey("vault_rsa", null))
-            .doFinal(Base64.decode(o.getString("key"), 0));
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-        c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(k, "AES"),
-            new GCMParameterSpec(128, Base64.decode(o.getString("iv"), 0)));
+        if ("aes-gcm-v2".equals(o.optString("format"))) {
+            c.init(Cipher.DECRYPT_MODE, vaultKey(),
+                new GCMParameterSpec(128, Base64.decode(o.getString("iv"), 0)));
+        } else {
+            byte[] k = rsa(Cipher.DECRYPT_MODE, store().getKey("vault_rsa", null))
+                .doFinal(Base64.decode(o.getString("key"), 0));
+            c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(k, "AES"),
+                new GCMParameterSpec(128, Base64.decode(o.getString("iv"), 0)));
+        }
         return new String(c.doFinal(Base64.decode(o.getString("data"), 0)), "UTF-8");
     }
     void setField(int i, String field, Object value) throws JSONException {
