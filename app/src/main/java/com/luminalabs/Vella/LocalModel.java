@@ -21,7 +21,6 @@ final class LocalModel {
                 .put(new JSONObject().put("role", "user").put("content", prompt)))
             .put("temperature", 0.2)
             .put("max_tokens", 350);
-        if (json) body.put("response_format", new JSONObject().put("type", "json_object"));
         HttpURLConnection h = (HttpURLConnection) new URL(
             "http://127.0.0.1:" + PORT + "/v1/chat/completions").openConnection();
         h.setRequestMethod("POST");
@@ -42,7 +41,9 @@ final class LocalModel {
             throw new IOException("Local model HTTP " + status + ": " + response);
         JSONArray choices = new JSONObject(response).getJSONArray("choices");
         if (choices.length() == 0) throw new IOException("Local model returned no response");
-        return choices.getJSONObject(0).getJSONObject("message").optString("content", "");
+        String answer = choices.getJSONObject(0).getJSONObject("message").optString("content", "").trim();
+        if (answer.isEmpty()) throw new IOException("Local model returned an empty answer");
+        return answer;
     }
 
     private static synchronized void start(Context context) throws Exception {
