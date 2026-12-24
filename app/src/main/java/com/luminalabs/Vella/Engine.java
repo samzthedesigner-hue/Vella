@@ -1,6 +1,8 @@
 package com.luminalabs.Vella;
 
 import org.json.*;
+import androidx.fragment.app.FragmentActivity;
+import android.widget.Toast;
 import java.io.*;
 import java.net.*;
 
@@ -8,7 +10,7 @@ class Engine {
     private static final String ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
     private static final String MODEL = "openai/gpt-oss-120b";
 
-    private static String key(MainActivity activity) throws Exception {
+    private static String key(FragmentActivity activity) throws Exception {
         Vault vault = new Vault(activity);
         JSONArray items = vault.list();
         JSONObject item = null;
@@ -24,11 +26,11 @@ class Engine {
         return vault.open(item);
     }
 
-    static String ask(MainActivity activity, String system, String text, boolean json) throws Exception {
+    static String ask(FragmentActivity activity, String system, String text, boolean json) throws Exception {
         boolean localEnabled = activity.getSharedPreferences("settings", 0).getBoolean("local_fallback", true);
         if (activity.getSharedPreferences("settings", 0).getBoolean("offline", false)) {
             if (!localEnabled) throw new IOException("Offline mode is enabled but local model fallback is disabled");
-            activity.runOnUiThread(() -> activity.providerFallback("Offline mode: using the on-device model."));
+            fallbackNotice(activity, "Offline mode: using the on-device model.");
             return LocalModel.ask(activity, system, text, json);
         }
         Exception cloudFailure;
@@ -36,11 +38,11 @@ class Engine {
             return cloud(activity, system, text, json);
         } catch (Exception e) {
             cloudFailure = e;
-            activity.providerNotice("GROQ", e.getMessage());
+            providerNotice(activity, "GROQ", e.getMessage());
         }
         if (!localEnabled) throw cloudFailure;
         try {
-            activity.runOnUiThread(() -> activity.providerFallback("Groq unavailable; using the on-device model."));
+            fallbackNotice(activity, "Groq unavailable; using the on-device model.");
             return LocalModel.ask(activity, system, text, json);
         } catch (Exception localFailure) {
             throw new IOException("Groq unavailable (" + cloudFailure.getMessage()
@@ -48,7 +50,28 @@ class Engine {
         }
     }
 
-    private static String cloud(MainActivity activity, String system, String text, boolean json) throws Exception {
+
+    private static void fallbackNotice(FragmentActivity activity, String message) {
+        if (activity instanceof MainActivity) {
+            activity.runOnUiThread(() -> ((MainActivity) activity).providerFallback(message));
+        } else {
+            activity.runOnUiThread(() -> Toast.makeText(activity, message, Toast.LENGTH_SHORT).show());
+        }
+    }
+
+    private static void providerNotice(FragmentActivity activity, String provider, String detail) {
+        if (activity instanceof MainActivity) {
+            ((MainActivity) activity).providerNotice(provider, detail);
+            return;
+        }
+        String d = detail == null ? "" : detail.toLowerCase();
+        boolean quota = d.contains("quota") || d.contains("credit") || d.contains("usage limit");
+        boolean rate = d.contains("429") || d.contains("rate limit") || d.contains("too many requests");
+        if (quota || rate) activity.runOnUiThread(() -> Toast.makeText(activity,
+            provider + (quota ? " QUOTA EXHAUSTED" : " RATE LIMITED"), Toast.LENGTH_LONG).show());
+    }
+
+    private static String cloud(FragmentActivity activity, String system, String text, boolean json) throws Exception {
         String apiKey = key(activity);
         JSONObject body = new JSONObject()
             .put("model", MODEL)
