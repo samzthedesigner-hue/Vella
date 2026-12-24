@@ -23,7 +23,7 @@ final class UpdateManager {
                 JSONObject release = requestJson(API);
                 String tag = release.optString("tag_name");
                 int latest = version(tag);
-                int installed = BuildConfig.VERSION_CODE;
+                int installed = (int) activity.getPackageManager()\n                    .getPackageInfo(activity.getPackageName(), 0).getLongVersionCode();
                 if (latest <= installed) {
                     activity.runOnUiThread(() -> Toast.makeText(activity,
                         "Vella is up to date (v" + installed + ").", Toast.LENGTH_LONG).show());
