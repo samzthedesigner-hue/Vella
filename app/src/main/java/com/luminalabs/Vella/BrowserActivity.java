@@ -39,7 +39,21 @@ public class BrowserActivity extends FragmentActivity {
         web.getSettings().setDomStorageEnabled(true);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest r) {
-                return !Guard.within(Guard.host(r.getUrl().toString()), base);
+                String nextHost = Guard.host(r.getUrl().toString());
+                boolean providerSite = Guard.within(nextHost, base);
+                // Keep common identity-provider redirects inside Vella's WebView.
+                boolean identityProvider = Guard.within(nextHost, "google.com")
+                    || Guard.within(nextHost, "gstatic.com")
+                    || Guard.within(nextHost, "googleusercontent.com")
+                    || Guard.within(nextHost, "microsoftonline.com")
+                    || Guard.within(nextHost, "live.com")
+                    || Guard.within(nextHost, "apple.com")
+                    || Guard.within(nextHost, "okta.com")
+                    || Guard.within(nextHost, "auth0.com");
+                if (providerSite || identityProvider) return false;
+                Toast.makeText(BrowserActivity.this,
+                    "This external site is blocked. Vella will not open another browser.", Toast.LENGTH_LONG).show();
+                return true;
             }
         });
         manual.setOnClickListener(v -> {
