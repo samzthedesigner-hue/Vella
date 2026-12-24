@@ -22,7 +22,6 @@ class Engine {
             }
         }
         if (item == null) throw new IOException("Groq key not configured");
-        if (!Unlock.await(activity)) throw new IOException("Vault unlock cancelled");
         return vault.open(item);
     }
 
