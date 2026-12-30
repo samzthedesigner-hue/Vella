@@ -1,4 +1,4 @@
-name: Render Gaifia training pilot — Vella source only
+name: Gaifia cognitive training — Render Free CPU
 
 on:
   push:
@@ -8,7 +8,6 @@ on:
       - "curriculum/**"
       - "requirements-test.txt"
       - "render.yaml"
-      - ".github/workflows/gaifia-github-machine-test.yml"
       - ".github/workflows/render-gaifia-hardware-test.yml"
   schedule:
     - cron: "17 1 * * *"
@@ -18,16 +17,17 @@ permissions:
 
 concurrency:
   group: render-gaifia-free-training
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  render-free-training:
+  render-free-cognitive-training:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 40
     env:
       RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       SERVICE_NAME: gaifia-training-free-runner-h5gk
       EXPECTED_REPOSITORY: https://github.com/samzthedesigner-hue/Vella
+      SERVICE_URL: https://gaifia-training-free-runner-h5gk.onrender.com
     steps:
       - name: Check out Vella only
         uses: actions/checkout@v4
@@ -35,185 +35,132 @@ jobs:
           repository: ${{ github.repository }}
           ref: ${{ github.sha }}
           persist-credentials: false
-
-      - name: Rebind the existing Render Free service to Vella without deploying
+      - name: Verify all cognitive training inputs are in Vella
+        run: |
+          set -euo pipefail
+          test -f gaifia/cognition.py
+          test -f gaifia/cognitive_training.py
+          test -f gaifia/cognitive_web_service.py
+          test -f curriculum/cognitive_training_v1.json
+      - name: Verify and configure existing Render Free service
         id: render
         shell: bash
         run: |
           set -euo pipefail
-          [[ -n "$RENDER_API_KEY" ]] || { echo "::error::RENDER_API_KEY was not injected from Vella repository Actions secrets."; exit 1; }
+          test -n "$RENDER_API_KEY" || { echo "::error::RENDER_API_KEY is missing from Vella Actions secrets."; exit 1; }
           python - <<'PY'
-          import json, os, urllib.error, urllib.request
-
-          token = os.environ["RENDER_API_KEY"]
-          base = "https://api.render.com/v1"
-          headers = {
-              "Authorization": f"Bearer {token}",
-              "Accept": "application/json",
-              "Content-Type": "application/json",
-          }
-          def api(method, path, body=None):
-              data = None if body is None else json.dumps(body).encode()
-              req = urllib.request.Request(base + path, data=data, headers=headers, method=method)
-              try:
-                  with urllib.request.urlopen(req, timeout=45) as response:
-                      raw = response.read()
-                      return json.loads(raw) if raw else {}
-              except urllib.error.HTTPError as exc:
-                  raise RuntimeError(f"Render API {method} {path} failed ({exc.code}): {exc.read().decode(errors='replace')}") from exc
-
-          page = api("GET", "/services?limit=100")
-          items = page if isinstance(page, list) else page.get("items", [])
-          service = next((x.get("service", x) for x in items
-                          if x.get("service", x).get("name") == os.environ["SERVICE_NAME"]), None)
-          if not service:
-              raise RuntimeError("Existing Render service was not found; refusing to create a duplicate.")
-          details = service.get("serviceDetails") or {}
-          plan = details.get("plan") or service.get("plan")
-          if plan != "free":
-              raise RuntimeError(f"Refusing non-free Render service (reported plan: {plan!r}).")
-          service_id = service["id"]
-          expected = os.environ["EXPECTED_REPOSITORY"]
-          current = (service.get("repo") or "").removesuffix(".git").rstrip("/")
-          if current.lower() != expected.lower():
-              print("Rebinding existing service source from its previous repository to Vella.")
-          else:
-              print("Existing Render service is already bound to Vella; applying the web-service runtime configuration.")
-          updated = api("PATCH", f"/services/{service_id}", {
-              "repo": expected,
-              "branch": "main",
-              "autoDeployTrigger": "off",
-              "serviceDetails": {
-                  "envSpecificDetails": {
-                      "buildCommand": "python -m pip install --disable-pip-version-check -r requirements-test.txt",
-                      "startCommand": "python -m gaifia.web_service"
-                  },
-                  "healthCheckPath": "/healthz"
-              }
-          })
-          actual = (updated.get("repo") or "").removesuffix(".git").rstrip("/")
-          details = updated.get("serviceDetails") or {}
-          if actual.lower() != expected.lower():
-              raise RuntimeError("Render accepted the update but did not report Vella as the service source.")
-          runtime_details = details.get("envSpecificDetails") or {}
-          if runtime_details.get("startCommand") != "python -m gaifia.web_service":
-              raise RuntimeError("Render did not accept the requested web-service start command: " + json.dumps(details))
-          if details.get("healthCheckPath") != "/healthz":
-              raise RuntimeError("Render did not accept the /healthz health-check path: " + json.dumps(details))
-          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              output.write(f"service_id={service_id}\n")
-          print("Verified existing service source is Vella; no deploy was triggered by this rebind.")
+          import json, os, urllib.request
+          base="https://api.render.com/v1"
+          headers={"Authorization":"Bearer "+os.environ["RENDER_API_KEY"],
+                   "Accept":"application/json","Content-Type":"application/json"}
+          def api(method,path,body=None):
+              data=None if body is None else json.dumps(body).encode()
+              req=urllib.request.Request(base+path,data=data,headers=headers,method=method)
+              with urllib.request.urlopen(req,timeout=45) as r:
+                  raw=r.read()
+                  return json.loads(raw) if raw else {}
+          payload=api("GET","/services?limit=100")
+          items=payload if isinstance(payload,list) else payload.get("items",[])
+          service=next((x.get("service",x) for x in items
+                        if x.get("service",x).get("name")==os.environ["SERVICE_NAME"]),None)
+          if not service: raise RuntimeError("Existing Render service not found; refusing to create a replacement.")
+          details=service.get("serviceDetails") or {}
+          plan=details.get("plan") or service.get("plan")
+          if plan!="free": raise RuntimeError("Refusing to deploy: existing Render service is not Free.")
+          sid=service["id"]
+          expected=os.environ["EXPECTED_REPOSITORY"]
+          actual=(service.get("repo") or "").removesuffix(".git").rstrip("/")
+          if actual.lower()!=expected.lower(): raise RuntimeError("Render service is not bound to Vella.")
+          updated=api("PATCH",f"/services/{sid}",{
+            "repo":expected,"branch":"main","autoDeployTrigger":"off",
+            "serviceDetails":{"envSpecificDetails":{
+              "buildCommand":"python -m pip install --disable-pip-version-check -r requirements-test.txt",
+              "startCommand":"python -m gaifia.cognitive_web_service"},
+              "healthCheckPath":"/healthz"}})
+          repo=(updated.get("repo") or "").removesuffix(".git").rstrip("/")
+          runtime=(updated.get("serviceDetails") or {}).get("envSpecificDetails") or {}
+          if repo.lower()!=expected.lower() or runtime.get("startCommand")!="python -m gaifia.cognitive_web_service":
+              raise RuntimeError("Render did not retain the expected Vella cognitive service configuration.")
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f: f.write(f"service_id={sid}\n")
+          print("Verified existing Render Free service; configured Vella cognitive runner; no Blueprint created.")
           PY
-
-      - name: Verify Vella contains the complete training implementation
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -f gaifia/training_launch.py || { echo "::error::Vella is missing gaifia/training_launch.py. Render will not fetch it from another repository."; exit 1; }
-          test -f curriculum/first_training_pilot.json || { echo "::error::Vella is missing curriculum/first_training_pilot.json."; exit 1; }
-          test -f requirements-test.txt || { echo "::error::Vella is missing requirements-test.txt."; exit 1; }
-          echo "Training source and inputs are required to come from this Vella checkout."
-
-      - name: Deploy the Vella source revision to existing Render Free service
+      - name: Deploy exact Vella revision to existing Render service
         id: deploy
-        shell: bash
         env:
           SERVICE_ID: ${{ steps.render.outputs.service_id }}
-          GITHUB_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          python - <<'PY'
-          import json, os, time, urllib.error, urllib.request
-
-          token = os.environ["RENDER_API_KEY"]
-          service_id = os.environ["SERVICE_ID"]
-          base = "https://api.render.com/v1"
-          headers = {
-              "Authorization": f"Bearer {token}",
-              "Accept": "application/json",
-              "Content-Type": "application/json",
-          }
-          def api(method, path, body=None):
-              data = None if body is None else json.dumps(body).encode()
-              req = urllib.request.Request(base + path, data=data, headers=headers, method=method)
-              try:
-                  with urllib.request.urlopen(req, timeout=45) as response:
-                      raw = response.read()
-                      return json.loads(raw) if raw else {}
-              except urllib.error.HTTPError as exc:
-                  raise RuntimeError(f"Render API {method} {path} failed ({exc.code}): {exc.read().decode(errors='replace')}") from exc
-
-          deploy = api("POST", f"/services/{service_id}/deploys", {"commitId": os.environ["GITHUB_SHA"]})
-          deploy_id = deploy.get("id") or deploy.get("deploy", {}).get("id")
-          if not deploy_id:
-              raise RuntimeError("Render returned no deploy ID: " + json.dumps(deploy))
-          print("Deploy ID:", deploy_id)
-          deadline = time.time() + 1800
-          while time.time() < deadline:
-              state = api("GET", f"/services/{service_id}/deploys/{deploy_id}")
-              status = state.get("status") or state.get("deploy", {}).get("status")
-              commit = (state.get("commit") or {}).get("id")
-              print("Render deploy status:", status, "commit:", commit)
-              if status == "live":
-                  if commit and commit != os.environ["GITHUB_SHA"]:
-                      raise RuntimeError(f"Render deployed {commit}, expected Vella revision {os.environ['GITHUB_SHA']}.")
-                  with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-                      output.write(f"deploy_id={deploy_id}\n")
-                      output.write(f"revision={commit or 'unreported'}\n")
-                  break
-              if status in {"build_failed", "canceled", "deactivated"}:
-                  raise RuntimeError("Render deployment failed: " + json.dumps(state))
-              time.sleep(15)
-          else:
-              raise RuntimeError("Timed out waiting for Render Free deployment.")
-          PY
-
-      - name: Wait for Render web service training and verify held-out results
-        shell: bash
-        env:
-          SERVICE_URL: https://gaifia-training-free-runner-h5gk.onrender.com
         run: |
           set -euo pipefail
           python - <<'PY'
           import json, os, time, urllib.request
-          url = os.environ["SERVICE_URL"] + "/status"
-          deadline = time.time() + 480
-          last = None
-          while time.time() < deadline:
-              try:
-                  with urllib.request.urlopen(url, timeout=20) as response:
-                      last = json.loads(response.read())
-                  report = last.get("report") or {}
-                  print(json.dumps({"process_status":last.get("process_status"),"report_status":report.get("status"),"heldout_accuracy":report.get("heldout_accuracy"),"source_revision":report.get("source_revision")}, sort_keys=True))
-                  if last.get("process_status") == "succeeded" and report.get("all_heldout_passed") is True:
-                      if report.get("source_revision") not in (os.getenv("GITHUB_SHA"), "render-unpinned"):
-                          raise RuntimeError("Render training report belongs to a different source revision.")
-                      break
-                  if last.get("process_status") == "failed":
-                      raise RuntimeError("Render training process failed: " + json.dumps(last))
-              except Exception as exc:
-                  if isinstance(exc, RuntimeError):
-                      raise
-                  print("Waiting for Render status endpoint:", repr(exc))
+          base="https://api.render.com/v1"
+          headers={"Authorization":"Bearer "+os.environ["RENDER_API_KEY"],
+                   "Accept":"application/json","Content-Type":"application/json"}
+          def api(method,path,body=None):
+              data=None if body is None else json.dumps(body).encode()
+              req=urllib.request.Request(base+path,data=data,headers=headers,method=method)
+              with urllib.request.urlopen(req,timeout=45) as r:
+                  raw=r.read()
+                  return json.loads(raw) if raw else {}
+          sid=os.environ["SERVICE_ID"]
+          deploy=api("POST",f"/services/{sid}/deploys",{"commitId":os.environ["GITHUB_SHA"]})
+          did=deploy.get("id") or deploy.get("deploy",{}).get("id")
+          if not did: raise RuntimeError("Render returned no deploy ID: "+json.dumps(deploy))
+          deadline=time.time()+1800
+          while time.time()<deadline:
+              state=api("GET",f"/services/{sid}/deploys/{did}")
+              status=state.get("status") or state.get("deploy",{}).get("status")
+              commit=(state.get("commit") or {}).get("id")
+              print("Render deployment:",status,"revision:",commit)
+              if status=="live":
+                  if commit and commit!=os.environ["GITHUB_SHA"]:
+                      raise RuntimeError("Render deployed a different Vella revision.")
+                  with open(os.environ["GITHUB_OUTPUT"],"a") as f: f.write(f"deploy_id={did}\n")
+                  break
+              if status in {"build_failed","canceled","deactivated"}:
+                  raise RuntimeError("Render deployment failed: "+json.dumps(state))
               time.sleep(15)
-          else:
-              raise RuntimeError("Render training did not complete with passing held-out evaluation within 8 minutes. Last status: " + json.dumps(last))
+          else: raise RuntimeError("Timed out waiting for Render deployment.")
           PY
-
-      - name: Publish run summary
+      - name: Verify Render cognitive training and unseen-combination evaluation
+        run: |
+          python - <<'PY'
+          import json, os, time, urllib.request
+          url=os.environ["SERVICE_URL"]+"/status"
+          deadline=time.time()+600
+          last=None
+          while time.time()<deadline:
+              try:
+                  with urllib.request.urlopen(url,timeout=25) as r: last=json.loads(r.read())
+                  report=last.get("report") or {}
+                  evaluation=report.get("heldout") or {}
+                  print(json.dumps({"process_status":last.get("process_status"),
+                    "report_status":report.get("status"),
+                    "heldout_accuracy":evaluation.get("accuracy"),
+                    "all_examples_passed":evaluation.get("all_examples_passed"),
+                    "source_revision":report.get("source_revision")},sort_keys=True))
+                  if last.get("process_status")=="succeeded":
+                      if report.get("source_revision")!=os.environ["GITHUB_SHA"]:
+                          raise RuntimeError("Render report belongs to a different source revision.")
+                      if report.get("status")!="completed" or evaluation.get("all_examples_passed") is not True:
+                          raise RuntimeError("Render held-out evaluation failed.")
+                      break
+                  if last.get("process_status")=="failed":
+                      raise RuntimeError("Render cognitive training failed: "+json.dumps(last))
+              except Exception as exc:
+                  if isinstance(exc,RuntimeError): raise
+                  print("Waiting for Render status endpoint:",repr(exc))
+              time.sleep(15)
+          else: raise RuntimeError("Render cognitive training did not finish successfully: "+json.dumps(last))
+          PY
+      - name: Publish Render training summary
         if: always()
-        shell: bash
         run: |
           {
-            echo "## Gaifia training — Render Free"
-            echo ""
-            echo "- Source repository: Vella only"
-            echo "- Source revision: $GITHUB_SHA"
-            echo "- Service: ${{ steps.render.outputs.service_id }}"
-            echo "- Deploy: ${{ steps.deploy.outputs.deploy_id }}"
-            echo "- Render revision: ${{ steps.deploy.outputs.revision }}"
-            echo "- Plan: Free only"
-            echo "- Pilot budget: 3 episodes; 500,000 steps; 10,000 candidates; 10,000 records; 240 seconds; 384 MiB"
-            echo ""
-            echo "A live web deployment is not proof that training completed. Training metrics and held-out results must be inspected."
+            echo "## Gaifia cognitive training — Render Free"
+            echo "- Repository: Vella only"
+            echo "- Revision: $GITHUB_SHA"
+            echo "- Existing service: ${{ steps.render.outputs.service_id }}"
+            echo "- Deployment: ${{ steps.deploy.outputs.deploy_id }}"
+            echo "- Plan: Free"
+            echo "- Training runner: CPU-first local learning"
           } >> "$GITHUB_STEP_SUMMARY"
