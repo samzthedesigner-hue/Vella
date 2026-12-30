@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
-      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY || secrets.RENDER_API_TOKEN }}
       RENDER_OWNER_ID: tea-d98ff5vaqgkc73dhus3g
       GAIFIA_REPO: https://github.com/samzthedesigner-hue/Gaifia.git
       GAIFIA_BRANCH: main
@@ -30,7 +30,7 @@ jobs:
         shell: bash
         run: |
           if [[ -z "$RENDER_API_KEY" ]]; then
-            echo "::error::Missing required Vella Actions secret RENDER_API_KEY. Add it at Vella > Settings > Secrets and variables > Actions. No Render resource was touched."
+            echo "::error::Missing required Vella Actions secret. Add RENDER_API_KEY (or RENDER_API_TOKEN) at Vella > Settings > Secrets and variables > Actions. No Render resource was touched."
             exit 1
           fi
           curl --fail-with-body --silent --show-error \
