@@ -1,0 +1,115 @@
+{
+  "schema_version": "gaifia.curriculum.v1",
+  "curriculum_id": "gaifia-first-competence-pilot",
+  "description": "Small, auditable symbolic-learning pilot. Training examples are separated from held-out transfer examples.",
+  "seed": 20261230,
+  "concepts": [
+    {
+      "id": "even-number",
+      "domain": "numeric",
+      "positive": [
+        2,
+        4,
+        8,
+        12,
+        18,
+        24
+      ],
+      "negative": [
+        1,
+        3,
+        7,
+        10,
+        15,
+        21
+      ],
+      "held_out": [
+        {
+          "value": -6,
+          "expected": true
+        },
+        {
+          "value": 13,
+          "expected": false
+        },
+        {
+          "value": 0,
+          "expected": true
+        },
+        {
+          "value": 27,
+          "expected": false
+        }
+      ]
+    },
+    {
+      "id": "positive-number",
+      "domain": "numeric",
+      "positive": [
+        1,
+        3,
+        8,
+        14,
+        29
+      ],
+      "negative": [
+        -1,
+        -4,
+        0,
+        -12
+      ],
+      "held_out": [
+        {
+          "value": 42,
+          "expected": true
+        },
+        {
+          "value": -9,
+          "expected": false
+        },
+        {
+          "value": 0,
+          "expected": false
+        }
+      ]
+    },
+    {
+      "id": "multiple-of-three",
+      "domain": "numeric",
+      "positive": [
+        3,
+        6,
+        12,
+        18,
+        27
+      ],
+      "negative": [
+        2,
+        5,
+        10,
+        14,
+        20
+      ],
+      "held_out": [
+        {
+          "value": 33,
+          "expected": true
+        },
+        {
+          "value": 34,
+          "expected": false
+        },
+        {
+          "value": 0,
+          "expected": true
+        }
+      ]
+    }
+  ],
+  "validation_policy": {
+    "require_all_held_out": true,
+    "minimum_accuracy": 1,
+    "keep_counterexamples": true,
+    "do_not_execute_imported_code": true
+  }
+}
