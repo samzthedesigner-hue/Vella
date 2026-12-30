@@ -2,7 +2,7 @@
 # This file lives in Vella; the service itself builds from the private Gaifia repo.
 services:
   - type: web
-    name: gaifia-training-free-runner
+    name: gaifia-training-free-runner-h5gk
     runtime: python
     repo: https://github.com/samzthedesigner-hue/Gaifia.git
     branch: main
