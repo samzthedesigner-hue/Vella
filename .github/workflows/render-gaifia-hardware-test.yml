@@ -154,6 +154,38 @@ jobs:
               raise RuntimeError("Timed out waiting for Render Free deployment.")
           PY
 
+      - name: Wait for Render web service training and verify held-out results
+        shell: bash
+        env:
+          SERVICE_URL: https://gaifia-training-free-runner-h5gk.onrender.com
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, time, urllib.request
+          url = os.environ["SERVICE_URL"] + "/status"
+          deadline = time.time() + 480
+          last = None
+          while time.time() < deadline:
+              try:
+                  with urllib.request.urlopen(url, timeout=20) as response:
+                      last = json.loads(response.read())
+                  report = last.get("report") or {}
+                  print(json.dumps({"process_status":last.get("process_status"),"report_status":report.get("status"),"heldout_accuracy":report.get("heldout_accuracy"),"source_revision":report.get("source_revision")}, sort_keys=True))
+                  if last.get("process_status") == "succeeded" and report.get("all_heldout_passed") is True:
+                      if report.get("source_revision") not in (os.getenv("GITHUB_SHA"), "render-unpinned"):
+                          raise RuntimeError("Render training report belongs to a different source revision.")
+                      break
+                  if last.get("process_status") == "failed":
+                      raise RuntimeError("Render training process failed: " + json.dumps(last))
+              except Exception as exc:
+                  if isinstance(exc, RuntimeError):
+                      raise
+                  print("Waiting for Render status endpoint:", repr(exc))
+              time.sleep(15)
+          else:
+              raise RuntimeError("Render training did not complete with passing held-out evaluation within 8 minutes. Last status: " + json.dumps(last))
+          PY
+
       - name: Publish run summary
         if: always()
         shell: bash
