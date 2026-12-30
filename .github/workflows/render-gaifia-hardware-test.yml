@@ -84,8 +84,10 @@ jobs:
               "branch": "main",
               "autoDeployTrigger": "off",
               "serviceDetails": {
-                  "buildCommand": "python -m pip install --disable-pip-version-check -r requirements-test.txt",
-                  "startCommand": "python -m gaifia.web_service",
+                  "envSpecificDetails": {
+                      "buildCommand": "python -m pip install --disable-pip-version-check -r requirements-test.txt",
+                      "startCommand": "python -m gaifia.web_service"
+                  },
                   "healthCheckPath": "/healthz"
               }
           })
@@ -93,7 +95,8 @@ jobs:
           details = updated.get("serviceDetails") or {}
           if actual.lower() != expected.lower():
               raise RuntimeError("Render accepted the update but did not report Vella as the service source.")
-          if details.get("startCommand") != "python -m gaifia.web_service":
+          runtime_details = details.get("envSpecificDetails") or {}
+          if runtime_details.get("startCommand") != "python -m gaifia.web_service":
               raise RuntimeError("Render did not accept the requested web-service start command: " + json.dumps(details))
           if details.get("healthCheckPath") != "/healthz":
               raise RuntimeError("Render did not accept the /healthz health-check path: " + json.dumps(details))
