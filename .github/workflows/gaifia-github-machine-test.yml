@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
     paths:
+      - "gaifia/**"
+      - "curriculum/**"
+      - "requirements-test.txt"
       - ".github/workflows/gaifia-github-machine-test.yml"
       - "render.yaml"
   schedule:
@@ -20,72 +23,60 @@ jobs:
   training-pilot:
     runs-on: ubuntu-slim
     timeout-minutes: 20
-    env:
-      GH_ACCESS_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
-      GAIFIA_REPO: samzthedesigner-hue/Gaifia
     steps:
-      - name: Validate Vella repository secret and private Gaifia access
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ -n "$GH_ACCESS_TOKEN" ]] || { echo "::error::GH_ACCESS_TOKEN was not injected from Vella repository Actions secrets."; exit 1; }
-          curl --fail-with-body --silent --show-error \
-            -H "Authorization: Bearer $GH_ACCESS_TOKEN" \
-            -H "Accept: application/vnd.github+json" \
-            https://api.github.com/user >/dev/null
-          curl --fail-with-body --silent --show-error \
-            -H "Authorization: Bearer $GH_ACCESS_TOKEN" \
-            -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$GAIFIA_REPO" >/dev/null
-          echo "Vella repository Actions secret authenticated and can access private Gaifia."
-
-      - name: Checkout exact Gaifia main revision
+      - name: Check out Vella only
         uses: actions/checkout@v4
         with:
-          repository: ${{ env.GAIFIA_REPO }}
-          ref: main
-          token: ${{ secrets.GH_ACCESS_TOKEN }}
-          path: gaifia-src
+          repository: \${{ github.repository }}
+          ref: \${{ github.sha }}
           persist-credentials: false
 
-      - name: Record exact source revision
-        id: source
-        working-directory: gaifia-src
+      - name: Verify all training code is inside Vella
         shell: bash
         run: |
           set -euo pipefail
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "Gaifia source revision: $(git rev-parse HEAD)"
+          test -f gaifia/training_launch.py || { echo "::error::Vella is missing gaifia/training_launch.py. Add the actual Gaifia training implementation to Vella before launching either pilot."; exit 1; }
+          test -f curriculum/first_training_pilot.json || { echo "::error::Vella is missing curriculum/first_training_pilot.json."; exit 1; }
+          test -f requirements-test.txt || { echo "::error::Vella is missing requirements-test.txt."; exit 1; }
+          if grep -R -n -E 'samzthedesigner-hue/Gaifia|api.github.com/repos/.*/Gaifia' .github/workflows render.yaml; then
+            echo "::error::External Gaifia repository references are forbidden in the Vella training pipeline."
+            exit 1
+          fi
+          echo "All training inputs must be supplied by this Vella checkout."
+
+      - name: Record exact Vella source revision
+        id: source
+        shell: bash
+        run: |
+          echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          echo "Vella source revision: $GITHUB_SHA"
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: gaifia-src/requirements-test.txt
+          cache-dependency-path: requirements-test.txt
 
-      - name: Install pinned test dependency
-        working-directory: gaifia-src
+      - name: Install Vella-pinned training dependencies
         run: python -m pip install --disable-pip-version-check -r requirements-test.txt
 
-      - name: Run complete Gaifia regression suite
-        working-directory: gaifia-src
+      - name: Run complete Gaifia regression suite from Vella
         run: python -m pytest -q
 
-      - name: Restore checkpoint for this exact Gaifia revision
+      - name: Restore checkpoint for this exact Vella revision
         uses: actions/cache/restore@v4
         with:
-          path: gaifia-src/.gaifia-training-state
-          key: gaifia-github-pilot-${{ steps.source.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .gaifia-training-state
+          key: gaifia-github-pilot-\${{ steps.source.outputs.sha }}-\${{ github.run_id }}-\${{ github.run_attempt }}
           restore-keys: |
-            gaifia-github-pilot-${{ steps.source.outputs.sha }}-
+            gaifia-github-pilot-\${{ steps.source.outputs.sha }}-
 
       - name: Run bounded Gaifia training on GitHub-hosted machine
-        working-directory: gaifia-src
         env:
-          GITHUB_SHA: ${{ steps.source.outputs.sha }}
-          GITHUB_RUN_ID: ${{ github.run_id }}
-          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+          GITHUB_SHA: \${{ steps.source.outputs.sha }}
+          GITHUB_RUN_ID: \${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: \${{ github.run_attempt }}
         run: >-
           python -m gaifia.training_launch
           --manifest curriculum/first_training_pilot.json
@@ -97,19 +88,19 @@ jobs:
           --max-wall-seconds 240
           --max-memory-mb 384
 
-      - name: Save checkpoint for this exact Gaifia revision
-        if: always() && hashFiles('gaifia-src/.gaifia-training-state/**') != ''
+      - name: Save checkpoint for this exact Vella revision
+        if: always() && hashFiles('.gaifia-training-state/**') != ''
         uses: actions/cache/save@v4
         with:
-          path: gaifia-src/.gaifia-training-state
-          key: gaifia-github-pilot-${{ steps.source.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .gaifia-training-state
+          key: gaifia-github-pilot-\${{ steps.source.outputs.sha }}-\${{ github.run_id }}-\${{ github.run_attempt }}
 
       - name: Preserve immutable training evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: gaifia-github-machine-training-${{ github.run_id }}-${{ github.run_attempt }}
-          path: gaifia-src/.gaifia-training-state/
+          name: gaifia-github-machine-training-\${{ github.run_id }}-\${{ github.run_attempt }}
+          path: .gaifia-training-state/
           if-no-files-found: warn
           retention-days: 90
 
@@ -120,12 +111,11 @@ jobs:
           {
             echo "## Gaifia training — GitHub-hosted machine"
             echo ""
-            echo "- Credential source: Vella repository Actions secret GH_ACCESS_TOKEN"
+            echo "- Source repository: Vella only"
+            echo "- Source revision: $GITHUB_SHA"
             echo "- Compute: GitHub-hosted ubuntu-slim"
-            echo "- Gaifia revision: ${{ steps.source.outputs.sha }}"
-            echo "- Pilot: three bounded synthetic arithmetic episodes"
-            echo "- Limits: 500,000 steps; 10,000 candidates; 10,000 records; 240 seconds per episode; 384 MiB address-space cap"
-            echo "- Evidence: uploaded training state and latest-training-report.json"
+            echo "- Pilot budget: 3 episodes; 500,000 steps; 10,000 candidates; 10,000 records; 240 seconds; 384 MiB"
+            echo "- Evidence: .gaifia-training-state/"
             echo ""
-            echo "A green test suite alone is not evidence of learning; inspect the training report and metrics."
+            echo "A green test suite alone is not evidence of learning; inspect the training report and held-out metrics."
           } >> "$GITHUB_STEP_SUMMARY"
