@@ -140,10 +140,10 @@ jobs:
               raise RuntimeError("Timed out waiting for Render free-plan deployment.")
 
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              output.write(f"service_id={service_id}\\n")
-              output.write(f"deploy_id={deploy_id}\\n")
-              output.write(f"gaifia_revision={revision}\\n")
-              output.write("deploy_status=live\\n")
+              output.write(f"service_id={service_id}\n")
+              output.write(f"deploy_id={deploy_id}\n")
+              output.write(f"gaifia_revision={revision}\n")
+              output.write("deploy_status=live\n")
 
           print("Render deployment is live. The bounded pilot runs in the service start command before the lightweight HTTP process starts.")
           print("Training report, CPU time, peak RSS and hashes are emitted to Render service logs.")
