@@ -1,8 +1,8 @@
 {
   "schema_version": "gaifia.cognitive-curriculum.v1",
   "curriculum_id": "gaifia-cognitive-foundation-v1",
-  "description": "Initial CPU-first local-learning curriculum. Held-out examples combine independently learned factors; they are not used for updates.",
-  "top_k": 3,
+  "description": "Initial CPU-first local-learning curriculum. Held-out examples combine independently learned factors and are never used for updates.",
+  "top_k": 5,
   "replay_limit": 256,
   "train": [
     {"domain":"biology","context":["organism:bee"],"targets":["role:pollinator"]},
@@ -11,19 +11,25 @@
     {"domain":"biology","context":["organism:oak"],"targets":["structure:leaves"]},
     {"domain":"causality","context":["intervention:remove_sunlight"],"targets":["outcome:photosynthesis_decreases"]},
     {"domain":"causality","context":["intervention:add_water"],"targets":["outcome:soil_moisture_increases"]},
-    {"domain":"mathematics","context":["operation:addition","relation:commutative"],"targets":["property:a_plus_b_equals_b_plus_a"]},
-    {"domain":"mathematics","context":["operation:multiplication","relation:commutative"],"targets":["property:a_times_b_equals_b_times_a"]},
-    {"domain":"language","context":["sentence:bird_flew","role:verb"],"targets":["meaning:action"]},
-    {"domain":"programming","context":["construct:loop","role:repetition"],"targets":["meaning:iteration"]},
-    {"domain":"programming","context":["construct:condition","role:branch"],"targets":["meaning:selection"]},
-    {"domain":"story_causality","context":["event:rain","event:wet_ground"],"targets":["relation:possible_cause"]},
-    {"domain":"sequence","context":["state:hungry","action:eat"],"targets":["state:less_hungry"]},
-    {"domain":"sequence","context":["state:tired","action:sleep"],"targets":["state:rested"]}
+    {"domain":"mathematics","context":["operation:addition"],"targets":["property:commutative"]},
+    {"domain":"mathematics","context":["relation:commutative"],"targets":["property:commutative"]},
+    {"domain":"mathematics","context":["operation:multiplication"],"targets":["property:commutative"]},
+    {"domain":"language","context":["sentence:bird_flew"],"targets":["meaning:action"]},
+    {"domain":"programming","context":["construct:loop"],"targets":["meaning:iteration"]},
+    {"domain":"programming","context":["role:repetition"],"targets":["meaning:iteration"]},
+    {"domain":"programming","context":["construct:condition"],"targets":["meaning:selection"]},
+    {"domain":"story_causality","context":["event:rain"],"targets":["relation:possible_cause"]},
+    {"domain":"story_causality","context":["event:wet_ground"],"targets":["relation:possible_effect"]},
+    {"domain":"sequence","context":["state:hungry"],"targets":["state:less_hungry"]},
+    {"domain":"sequence","context":["action:eat"],"targets":["state:less_hungry"]},
+    {"domain":"sequence","context":["state:tired"],"targets":["state:rested"]},
+    {"domain":"sequence","context":["action:sleep"],"targets":["state:rested"]}
   ],
   "heldout": [
-    {"domain":"biology-composition","context":["organism:bee","organism:oak"],"targets":["role:pollinator","role:producer"]},
-    {"domain":"math-transfer","context":["operation:addition","relation:commutative"],"targets":["property:a_plus_b_equals_b_plus_a"]},
+    {"domain":"biology-composition","context":["organism:bee","organism:oak"],"targets":["role:pollinator","role:producer","structure:wings","structure:leaves"]},
+    {"domain":"math-transfer","context":["operation:addition","relation:commutative"],"targets":["property:commutative"]},
     {"domain":"programming-transfer","context":["construct:loop","role:repetition"],"targets":["meaning:iteration"]},
-    {"domain":"sequence-transfer","context":["state:hungry","action:eat"],"targets":["state:less_hungry"]}
+    {"domain":"sequence-transfer","context":["state:hungry","action:eat"],"targets":["state:less_hungry"]},
+    {"domain":"causal-transfer","context":["event:rain","event:wet_ground"],"targets":["relation:possible_cause","relation:possible_effect"]}
   ]
 }
