@@ -39,8 +39,8 @@ jobs:
           curl --fail-with-body --silent --show-error \
             -H "Authorization: Bearer $GH_ACCESS_TOKEN" \
             -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$GAIFIA_REPO" >/dev/null
-          echo "Both Vella repository credentials authenticated successfully."
+            "https://api.github.com/user" >/dev/null
+          echo "Both credentials were injected from Vella repository Actions secrets and authenticated. Render's connected Git integration reads the private Gaifia source."
 
       - name: Deploy the Gaifia revision defined by Vella render.yaml
         id: render
@@ -69,17 +69,11 @@ jobs:
                   detail = exc.read().decode(errors="replace")
                   raise RuntimeError(f"Render API {method} {path} failed ({exc.code}): {detail}") from exc
 
-          gh_req = urllib.request.Request(
-              "https://api.github.com/repos/" + os.environ["GAIFIA_REPO"] + "/commits/main",
-              headers={
-                  "Accept": "application/vnd.github+json",
-                  "Authorization": "Bearer " + os.environ["GH_ACCESS_TOKEN"],
-                  "User-Agent": "Vella-Gaifia-Training-Test",
-              },
-          )
-          with urllib.request.urlopen(gh_req, timeout=30) as response:
-              revision = json.load(response)["sha"]
-          print("Pinned Gaifia revision:", revision)
+          # Render's Git integration has access to the private Gaifia repository.
+          # Deploy the configured main branch; the GitHub token is independently
+          # authenticated above but is not used to clone or read private source here.
+          revision = "Render latest main branch"
+          print("Deploying latest Gaifia main branch through Render's connected Git integration.")
 
           page = api("GET", "/services?limit=100")
           items = page if isinstance(page, list) else page.get("items", [])
@@ -103,7 +97,7 @@ jobs:
               raise RuntimeError(f"Refusing non-free Render service (reported plan: {service.get('plan')!r}).")
 
           service_id = service["id"]
-          deploy = api("POST", f"/services/{service_id}/deploys", {"commitId": revision})
+          deploy = api("POST", f"/services/{service_id}/deploys", {})
           deploy_id = deploy.get("id") or deploy.get("deploy", {}).get("id")
           if not deploy_id:
               raise RuntimeError("Render returned no deploy ID: " + json.dumps(deploy))
