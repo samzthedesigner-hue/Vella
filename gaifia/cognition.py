@@ -139,7 +139,7 @@ class CognitiveBrain:
             "procedural_frequency": [[a, b, n] for (a, b), n in self.procedural_frequency.items()],
         }
         temp = target.with_suffix(target.suffix + ".tmp")
-        temp.write_text(json.dumps(state, sort_keys=True) + "\\n", encoding="utf-8")
+        temp.write_text(json.dumps(state, sort_keys=True) + "\n", encoding="utf-8")
         temp.replace(target)
 
     @classmethod
