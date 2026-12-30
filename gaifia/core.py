@@ -66,7 +66,7 @@ def substitute(atom: Atom, bindings: Mapping[Term, Term]) -> Atom:
     return Atom(atom.predicate, tuple(_resolve(t, bindings) for t in atom.args))
 
 class InferenceEngine:
-    """Finite positive-rule engine. No unrestricted negation or durable side effects."""
+    """Finite positive-rule engine with bounded, backtracking proof search."""
     def __init__(self, facts=(), rules=(), *, max_firings=1000, max_depth=12):
         self.facts = frozenset(facts)
         self.rules = tuple(rules)
@@ -76,35 +76,54 @@ class InferenceEngine:
 
     def query(self, goal: Atom):
         firings = 0
-        def prove(atom: Atom, depth: int, trail: frozenset[Atom]):
+
+        def prove(atom: Atom, bindings: Mapping[Term, Term], depth: int,
+                  trail: frozenset[Atom]):
             nonlocal firings
-            if atom in self.facts:
-                return ()
-            if depth >= self.max_depth or atom in trail:
+            resolved = substitute(atom, bindings)
+            if resolved in trail or depth >= self.max_depth:
                 return None
+
+            # Facts must be unified, not compared literally: rule variables can
+            # remain unbound until a premise is matched against a fact.
+            for fact in self.facts:
+                fact_bindings = unify(resolved, fact, bindings)
+                if fact_bindings is not None:
+                    return (fact_bindings, ())
+
             for rule in self.rules:
-                if rule.conclusion.predicate != atom.predicate:
+                if rule.conclusion.predicate != resolved.predicate:
                     continue
                 firings += 1
                 if firings > self.max_firings:
                     raise InferenceBudgetExceeded
-                bindings = unify(rule.conclusion, atom)
-                if bindings is None:
+                rule_bindings = unify(rule.conclusion, resolved, bindings)
+                if rule_bindings is None:
                     continue
-                proof: list[str] = [rule.rule_id]
-                for premise in rule.premises:
-                    result = prove(substitute(premise, bindings), depth + 1, trail | {atom})
+
+                def prove_premises(index: int, current: Mapping[Term, Term],
+                                   proof: tuple[str, ...]):
+                    if index == len(rule.premises):
+                        return current, proof
+                    premise = substitute(rule.premises[index], current)
+                    result = prove(premise, current, depth + 1, trail | {resolved})
                     if result is None:
-                        break
-                    proof.extend(result)
-                else:
-                    self.justifications[atom] = tuple(proof)
-                    return tuple(proof)
+                        return None
+                    next_bindings, premise_proof = result
+                    return prove_premises(index + 1, next_bindings,
+                                          proof + premise_proof)
+
+                result = prove_premises(0, rule_bindings, (rule.rule_id,))
+                if result is not None:
+                    return result
             return None
+
         try:
-            proof = prove(goal, 0, frozenset())
+            result = prove(goal, {}, 0, frozenset())
         except InferenceBudgetExceeded:
-            return {"status":"BUDGET_EXHAUSTED","proof":[],"firings":firings}
-        if proof is None:
-            return {"status":"UNKNOWN","proof":[],"firings":firings}
-        return {"status":"COMPLETE","proof":list(proof),"firings":firings}
+            return {"status": "BUDGET_EXHAUSTED", "proof": [], "firings": firings}
+        if result is None:
+            return {"status": "UNKNOWN", "proof": [], "firings": firings}
+        _, proof = result
+        self.justifications[goal] = proof
+        return {"status": "COMPLETE", "proof": list(proof), "firings": firings}
