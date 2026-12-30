@@ -1,9 +1,12 @@
-name: Render Blueprint Gaifia training test
+name: Render Gaifia training pilot — Vella source only
 
 on:
   push:
     branches: [main]
     paths:
+      - "gaifia/**"
+      - "curriculum/**"
+      - "requirements-test.txt"
       - "render.yaml"
       - ".github/workflows/render-gaifia-hardware-test.yml"
   schedule:
@@ -21,43 +24,90 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
-      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-      GH_ACCESS_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
-      GAIFIA_REPO: samzthedesigner-hue/Gaifia
+      RENDER_API_KEY: \${{ secrets.RENDER_API_KEY }}
       SERVICE_NAME: gaifia-training-free-runner-h5gk
+      EXPECTED_REPOSITORY: https://github.com/samzthedesigner-hue/Vella
     steps:
-      - name: Validate credentials from Vella repository Actions secrets
+      - name: Check out Vella only
+        uses: actions/checkout@v4
+        with:
+          repository: \${{ github.repository }}
+          ref: \${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify Vella contains the complete training implementation
         shell: bash
         run: |
           set -euo pipefail
           [[ -n "$RENDER_API_KEY" ]] || { echo "::error::RENDER_API_KEY was not injected from Vella repository Actions secrets."; exit 1; }
-          [[ -n "$GH_ACCESS_TOKEN" ]] || { echo "::error::GH_ACCESS_TOKEN was not injected from Vella repository Actions secrets."; exit 1; }
-          curl --fail-with-body --silent --show-error \
-            -H "Authorization: Bearer $RENDER_API_KEY" \
-            -H "Accept: application/json" \
-            "https://api.render.com/v1/owners" >/dev/null
-          curl --fail-with-body --silent --show-error \
-            -H "Authorization: Bearer $GH_ACCESS_TOKEN" \
-            -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/user" >/dev/null
-          echo "Both credentials were injected from Vella repository Actions secrets and authenticated. Render's connected Git integration reads the private Gaifia source."
+          test -f gaifia/training_launch.py || { echo "::error::Vella is missing gaifia/training_launch.py. Render will not fetch it from another repository."; exit 1; }
+          test -f curriculum/first_training_pilot.json || { echo "::error::Vella is missing curriculum/first_training_pilot.json."; exit 1; }
+          test -f requirements-test.txt || { echo "::error::Vella is missing requirements-test.txt."; exit 1; }
+          if grep -R -n -E 'samzthedesigner-hue/Gaifia|api.github.com/repos/.*/Gaifia' .github/workflows render.yaml; then
+            echo "::error::External Gaifia repository references are forbidden in the Vella training pipeline."
+            exit 1
+          fi
+          echo "Training source and inputs are required to come from this Vella checkout."
 
-      - name: Deploy the Gaifia revision defined by Vella render.yaml
+      - name: Verify existing Render Free service is bound to Vella
         id: render
         shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, urllib.error, urllib.request
+
+          token = os.environ["RENDER_API_KEY"]
+          base = "https://api.render.com/v1"
+          headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+          req = urllib.request.Request(base + "/services?limit=100", headers=headers)
+          try:
+              with urllib.request.urlopen(req, timeout=45) as response:
+                  page = json.loads(response.read())
+          except urllib.error.HTTPError as exc:
+              raise RuntimeError(f"Render API service lookup failed ({exc.code}): {exc.read().decode(errors='replace')}") from exc
+
+          items = page if isinstance(page, list) else page.get("items", [])
+          service = next((x.get("service", x) for x in items
+                          if x.get("service", x).get("name") == os.environ["SERVICE_NAME"]), None)
+          if not service:
+              raise RuntimeError("Existing Render service was not found; refusing to create a duplicate.")
+          repo = (service.get("repo") or "").removesuffix(".git").rstrip("/")
+          expected = os.environ["EXPECTED_REPOSITORY"].rstrip("/")
+          if repo.lower() != expected.lower():
+              raise RuntimeError(
+                  "Existing Render service is still bound to a different repository. "
+                  "No deploy was triggered. Rebind the existing service to Vella before training."
+              )
+          details = service.get("serviceDetails") or {}
+          plan = details.get("plan") or service.get("plan")
+          if plan != "free":
+              raise RuntimeError(f"Refusing non-free Render service (reported plan: {plan!r}).")
+          print("Verified existing Render service is Vella-sourced and Free.")
+          print("Service ID:", service["id"])
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"service_id={service['id']}\n")
+          PY
+
+      - name: Deploy the Vella source revision to existing Render Free service
+        id: deploy
+        shell: bash
+        env:
+          SERVICE_ID: \${{ steps.render.outputs.service_id }}
+          GITHUB_SHA: \${{ github.sha }}
         run: |
           set -euo pipefail
           python - <<'PY'
           import json, os, time, urllib.error, urllib.request
 
           token = os.environ["RENDER_API_KEY"]
+          service_id = os.environ["SERVICE_ID"]
           base = "https://api.render.com/v1"
           headers = {
               "Authorization": f"Bearer {token}",
               "Accept": "application/json",
               "Content-Type": "application/json",
           }
-
           def api(method, path, body=None):
               data = None if body is None else json.dumps(body).encode()
               req = urllib.request.Request(base + path, data=data, headers=headers, method=method)
@@ -66,66 +116,31 @@ jobs:
                       raw = response.read()
                       return json.loads(raw) if raw else {}
               except urllib.error.HTTPError as exc:
-                  detail = exc.read().decode(errors="replace")
-                  raise RuntimeError(f"Render API {method} {path} failed ({exc.code}): {detail}") from exc
+                  raise RuntimeError(f"Render API {method} {path} failed ({exc.code}): {exc.read().decode(errors='replace')}") from exc
 
-          # Render's Git integration has access to the private Gaifia repository.
-          # Deploy the configured main branch; the GitHub token is independently
-          # authenticated above but is not used to clone or read private source here.
-          revision = None
-          print("Deploying latest Gaifia main branch through Render's connected Git integration.")
-
-          page = api("GET", "/services?limit=100")
-          items = page if isinstance(page, list) else page.get("items", [])
-          service = None
-          for item in items:
-              candidate = item.get("service", item)
-              if candidate.get("name") == os.environ["SERVICE_NAME"]:
-                  service = candidate
-                  break
-          if service is None:
-              raise RuntimeError(
-                  "Render Blueprint service is not provisioned. Create/approve the Vella render.yaml Blueprint first; "
-                  "this workflow will not create an unmanaged duplicate service."
-              )
-
-          repo = (service.get("repo") or "").removesuffix(".git").rstrip("/")
-          expected = "https://github.com/" + os.environ["GAIFIA_REPO"]
-          if repo.lower() != expected.lower():
-              raise RuntimeError("Render service repository does not match the Gaifia repo declared in Vella render.yaml.")
-          plan = service.get("plan") or (service.get("serviceDetails") or {}).get("plan")
-          if plan != "free":
-              raise RuntimeError(f"Refusing non-free Render service (reported plan: {plan!r}).")
-
-          service_id = service["id"]
           deploy = api("POST", f"/services/{service_id}/deploys", {})
           deploy_id = deploy.get("id") or deploy.get("deploy", {}).get("id")
           if not deploy_id:
               raise RuntimeError("Render returned no deploy ID: " + json.dumps(deploy))
           print("Deploy ID:", deploy_id)
-
           deadline = time.time() + 1800
           while time.time() < deadline:
               state = api("GET", f"/services/{service_id}/deploys/{deploy_id}")
               status = state.get("status") or state.get("deploy", {}).get("status")
-              revision = (state.get("commit") or {}).get("id") or revision
-              print("Render deploy status:", status)
+              commit = (state.get("commit") or {}).get("id")
+              print("Render deploy status:", status, "commit:", commit)
               if status == "live":
+                  if commit and commit != os.environ["GITHUB_SHA"]:
+                      raise RuntimeError(f"Render deployed {commit}, expected Vella revision {os.environ['GITHUB_SHA']}.")
+                  with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                      output.write(f"deploy_id={deploy_id}\n")
+                      output.write(f"revision={commit or 'unreported'}\n")
                   break
               if status in {"build_failed", "canceled", "deactivated"}:
                   raise RuntimeError("Render deployment failed: " + json.dumps(state))
               time.sleep(15)
           else:
-              raise RuntimeError("Timed out waiting for Render free-plan deployment.")
-
-          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              output.write(f"service_id={service_id}\\n")
-              output.write(f"deploy_id={deploy_id}\\n")
-              output.write(f"gaifia_revision={revision}\\n")
-              output.write("deploy_status=live\\n")
-          print("Render deployment is live for Gaifia revision:", revision)
-          if not revision:
-              raise RuntimeError("Render deploy became live but returned no source commit SHA.")
+              raise RuntimeError("Timed out waiting for Render Free deployment.")
           PY
 
       - name: Publish run summary
@@ -133,15 +148,15 @@ jobs:
         shell: bash
         run: |
           {
-            echo "## Render Blueprint Gaifia training"
+            echo "## Gaifia training — Render Free"
             echo ""
-            echo "- Blueprint source: Vella/render.yaml"
-            echo "- Compute: Render free plan only"
-            echo "- Service: ${{ steps.render.outputs.service_id }}"
-            echo "- Deploy: ${{ steps.render.outputs.deploy_id }}"
-            echo "- Gaifia revision: ${{ steps.render.outputs.gaifia_revision }}"
-            echo "- Deploy status: ${{ steps.render.outputs.deploy_status }}"
-            echo "- Pilot: three bounded synthetic arithmetic episodes; 384 MiB process address-space cap"
+            echo "- Source repository: Vella only"
+            echo "- Source revision: $GITHUB_SHA"
+            echo "- Service: \${{ steps.render.outputs.service_id }}"
+            echo "- Deploy: \${{ steps.deploy.outputs.deploy_id }}"
+            echo "- Render revision: \${{ steps.deploy.outputs.revision }}"
+            echo "- Plan: Free only"
+            echo "- Pilot budget: 3 episodes; 500,000 steps; 10,000 candidates; 10,000 records; 240 seconds; 384 MiB"
             echo ""
-            echo "A live deployment is not proof of learning. Inspect the emitted latest-training-report.json and resource metrics in Render logs."
+            echo "A live web deployment is not proof that training completed. Training metrics and held-out results must be inspected."
           } >> "$GITHUB_STEP_SUMMARY"
