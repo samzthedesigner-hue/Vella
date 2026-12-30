@@ -77,16 +77,26 @@ jobs:
           current = (service.get("repo") or "").removesuffix(".git").rstrip("/")
           if current.lower() != expected.lower():
               print("Rebinding existing service source from its previous repository to Vella.")
-              updated = api("PATCH", f"/services/{service_id}", {
-                  "repo": expected,
-                  "branch": "main",
-                  "autoDeployTrigger": "off",
-              })
-              actual = (updated.get("repo") or "").removesuffix(".git").rstrip("/")
-              if actual.lower() != expected.lower():
-                  raise RuntimeError("Render accepted the update but did not report Vella as the service source.")
           else:
-              print("Existing Render service is already bound to Vella.")
+              print("Existing Render service is already bound to Vella; applying the web-service runtime configuration.")
+          updated = api("PATCH", f"/services/{service_id}", {
+              "repo": expected,
+              "branch": "main",
+              "autoDeployTrigger": "off",
+              "serviceDetails": {
+                  "buildCommand": "python -m pip install --disable-pip-version-check -r requirements-test.txt",
+                  "startCommand": "python -m gaifia.web_service",
+                  "healthCheckPath": "/healthz"
+              }
+          })
+          actual = (updated.get("repo") or "").removesuffix(".git").rstrip("/")
+          details = updated.get("serviceDetails") or {}
+          if actual.lower() != expected.lower():
+              raise RuntimeError("Render accepted the update but did not report Vella as the service source.")
+          if details.get("startCommand") != "python -m gaifia.web_service":
+              raise RuntimeError("Render did not accept the requested web-service start command: " + json.dumps(details))
+          if details.get("healthCheckPath") != "/healthz":
+              raise RuntimeError("Render did not accept the /healthz health-check path: " + json.dumps(details))
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write(f"service_id={service_id}\n")
           print("Verified existing service source is Vella; no deploy was triggered by this rebind.")
