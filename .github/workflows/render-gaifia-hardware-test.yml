@@ -106,7 +106,7 @@ jobs:
 
           deadline = time.time() + 1800
           while time.time() < deadline:
-              state = api("GET", f"/deploys/{deploy_id}")
+              state = api("GET", f"/services/{service_id}/deploys/{deploy_id}")
               status = state.get("status") or state.get("deploy", {}).get("status")
               print("Render deploy status:", status)
               if status == "live":
