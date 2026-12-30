@@ -27,8 +27,8 @@ jobs:
       - name: Check out Vella only
         uses: actions/checkout@v4
         with:
-          repository: \${{ github.repository }}
-          ref: \${{ github.sha }}
+          repository: ${{ github.repository }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Verify all training code is inside Vella
@@ -68,15 +68,15 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .gaifia-training-state
-          key: gaifia-github-pilot-\${{ steps.source.outputs.sha }}-\${{ github.run_id }}-\${{ github.run_attempt }}
+          key: gaifia-github-pilot-${{ steps.source.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            gaifia-github-pilot-\${{ steps.source.outputs.sha }}-
+            gaifia-github-pilot-${{ steps.source.outputs.sha }}-
 
       - name: Run bounded Gaifia training on GitHub-hosted machine
         env:
-          GITHUB_SHA: \${{ steps.source.outputs.sha }}
-          GITHUB_RUN_ID: \${{ github.run_id }}
-          GITHUB_RUN_ATTEMPT: \${{ github.run_attempt }}
+          GITHUB_SHA: ${{ steps.source.outputs.sha }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
         run: >-
           python -m gaifia.training_launch
           --manifest curriculum/first_training_pilot.json
@@ -93,13 +93,13 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .gaifia-training-state
-          key: gaifia-github-pilot-\${{ steps.source.outputs.sha }}-\${{ github.run_id }}-\${{ github.run_attempt }}
+          key: gaifia-github-pilot-${{ steps.source.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Preserve immutable training evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: gaifia-github-machine-training-\${{ github.run_id }}-\${{ github.run_attempt }}
+          name: gaifia-github-machine-training-${{ github.run_id }}-${{ github.run_attempt }}
           path: .gaifia-training-state/
           if-no-files-found: warn
           retention-days: 90
