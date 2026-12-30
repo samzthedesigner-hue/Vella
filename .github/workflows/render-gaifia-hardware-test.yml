@@ -24,15 +24,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
-      RENDER_API_KEY: \${{ secrets.RENDER_API_KEY }}
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       SERVICE_NAME: gaifia-training-free-runner-h5gk
       EXPECTED_REPOSITORY: https://github.com/samzthedesigner-hue/Vella
     steps:
       - name: Check out Vella only
         uses: actions/checkout@v4
         with:
-          repository: \${{ github.repository }}
-          ref: \${{ github.sha }}
+          repository: ${{ github.repository }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Rebind the existing Render Free service to Vella without deploying
@@ -108,8 +108,8 @@ jobs:
         id: deploy
         shell: bash
         env:
-          SERVICE_ID: \${{ steps.render.outputs.service_id }}
-          GITHUB_SHA: \${{ github.sha }}
+          SERVICE_ID: ${{ steps.render.outputs.service_id }}
+          GITHUB_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -167,9 +167,9 @@ jobs:
             echo ""
             echo "- Source repository: Vella only"
             echo "- Source revision: $GITHUB_SHA"
-            echo "- Service: \${{ steps.render.outputs.service_id }}"
-            echo "- Deploy: \${{ steps.deploy.outputs.deploy_id }}"
-            echo "- Render revision: \${{ steps.deploy.outputs.revision }}"
+            echo "- Service: ${{ steps.render.outputs.service_id }}"
+            echo "- Deploy: ${{ steps.deploy.outputs.deploy_id }}"
+            echo "- Render revision: ${{ steps.deploy.outputs.revision }}"
             echo "- Plan: Free only"
             echo "- Pilot budget: 3 episodes; 500,000 steps; 10,000 candidates; 10,000 records; 240 seconds; 384 MiB"
             echo ""
