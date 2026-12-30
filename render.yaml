@@ -10,6 +10,6 @@ services:
     region: frankfurt
     numInstances: 1
     buildCommand: python -m pip install --disable-pip-version-check -r requirements-test.txt
-    startCommand: python -m gaifia.web_service
+    startCommand: python -m gaifia.cognitive_web_service
     healthCheckPath: /healthz
     autoDeployTrigger: off
