@@ -1,5 +1,4 @@
-name: Gaifia training pilot — GitHub-hosted machine
-# Executes the in-repository symbolic learner; held-out transfer is reported separately. Both pilots pin this Vella commit. Training and evaluation data stay in Vella; obsolete jobs are not reused; Render is configured as a web service.
+name: Gaifia cognitive training — GitHub CPU
 
 on:
   push:
@@ -7,9 +6,9 @@ on:
     paths:
       - "gaifia/**"
       - "curriculum/**"
+      - "tests/**"
       - "requirements-test.txt"
       - ".github/workflows/gaifia-github-machine-test.yml"
-      - "render.yaml"
   schedule:
     - cron: "37 1 * * *"
 
@@ -21,8 +20,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  training-pilot:
-    runs-on: ubuntu-slim
+  cognitive-training:
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - name: Check out Vella only
@@ -31,88 +30,44 @@ jobs:
           repository: ${{ github.repository }}
           ref: ${{ github.sha }}
           persist-credentials: false
-
-      - name: Verify all training code is inside Vella
-        shell: bash
+      - name: Verify cognitive training implementation is inside Vella
         run: |
           set -euo pipefail
-          test -f gaifia/training_launch.py || { echo "::error::Vella is missing gaifia/training_launch.py. Add the actual Gaifia training implementation to Vella before launching either pilot."; exit 1; }
-          test -f curriculum/first_training_pilot.json || { echo "::error::Vella is missing curriculum/first_training_pilot.json."; exit 1; }
-          test -f requirements-test.txt || { echo "::error::Vella is missing requirements-test.txt."; exit 1; }
-          echo "All training inputs must be supplied by this Vella checkout."
-
-      - name: Record exact Vella source revision
-        id: source
-        shell: bash
-        run: |
-          echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-          echo "Vella source revision: $GITHUB_SHA"
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+          test -f gaifia/cognition.py
+          test -f gaifia/cognitive_training.py
+          test -f curriculum/cognitive_training_v1.json
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements-test.txt
-
-      - name: Install Vella-pinned training dependencies
+      - name: Install minimal test dependencies
         run: python -m pip install --disable-pip-version-check -r requirements-test.txt
-
-      - name: Run complete Gaifia regression suite from Vella
+      - name: Run complete regression suite
         run: python -m pytest -q
-
-      - name: Restore checkpoint for this exact Vella revision
-        uses: actions/cache/restore@v4
-        with:
-          path: .gaifia-training-state
-          key: gaifia-github-pilot-${{ steps.source.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            gaifia-github-pilot-${{ steps.source.outputs.sha }}-
-
-      - name: Run bounded Gaifia training on GitHub-hosted machine
+      - name: Train the cognitive substrate on GitHub CPU
         env:
-          GITHUB_SHA: ${{ steps.source.outputs.sha }}
+          GITHUB_SHA: ${{ github.sha }}
           GITHUB_RUN_ID: ${{ github.run_id }}
-          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
-        run: >-
-          python -m gaifia.training_launch
-          --manifest curriculum/first_training_pilot.json
-          --state-dir .gaifia-training-state
-          --max-episodes 3
-          --max-steps 500000
-          --max-candidates 10000
-          --max-records 10000
-          --max-wall-seconds 240
-          --max-memory-mb 384
-
-      - name: Save checkpoint for this exact Vella revision
-        if: always() && hashFiles('.gaifia-training-state/**') != ''
-        uses: actions/cache/save@v4
-        with:
-          path: .gaifia-training-state
-          key: gaifia-github-pilot-${{ steps.source.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-
-      - name: Preserve immutable training evidence
+        run: |
+          python -m gaifia.cognitive_training \
+            --manifest curriculum/cognitive_training_v1.json \
+            --state-dir .gaifia-cognitive-state
+      - name: Preserve training evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: gaifia-github-machine-training-${{ github.run_id }}-${{ github.run_attempt }}
-          path: .gaifia-training-state/
+          name: gaifia-github-cognitive-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .gaifia-cognitive-state/
           if-no-files-found: warn
           retention-days: 90
-
       - name: Publish run summary
         if: always()
-        shell: bash
         run: |
           {
-            echo "## Gaifia training — GitHub-hosted machine"
-            echo ""
-            echo "- Source repository: Vella only"
-            echo "- Source revision: $GITHUB_SHA"
-            echo "- Compute: GitHub-hosted ubuntu-slim"
-            echo "- Pilot budget: 3 episodes; 500,000 steps; 10,000 candidates; 10,000 records; 240 seconds; 384 MiB"
-            echo "- Evidence: .gaifia-training-state/"
-            echo ""
-            echo "A green test suite alone is not evidence of learning; inspect the training report and held-out metrics."
+            echo "## Gaifia cognitive training — GitHub CPU"
+            echo "- Repository: Vella only"
+            echo "- Revision: $GITHUB_SHA"
+            echo "- Curriculum: curriculum/cognitive_training_v1.json"
+            echo "- CPU-first local learning; 384 MiB address-space ceiling"
           } >> "$GITHUB_STEP_SUMMARY"
