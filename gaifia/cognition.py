@@ -6,8 +6,9 @@ This is a research system, not a claim of general intelligence.
 """
 from __future__ import annotations
 from collections import Counter, deque
-from dataclasses import dataclass
-import math
+from dataclasses import asdict, dataclass
+import json, math
+from pathlib import Path
 from typing import Iterable
 
 @dataclass(frozen=True)
@@ -121,6 +122,49 @@ class CognitiveBrain:
                 "correct_targets": correct, "accuracy": correct / total if total else 0.0,
                 "all_examples_passed": bool(rows) and all(r["exact_hit"] for r in rows),
                 "results": rows}
+
+    def save_state(self, path: str | Path) -> None:
+        """Persist learned weights and cognitive memories as validated JSON data."""
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        state = {
+            "schema_version": "gaifia.cognitive-state.v1",
+            "learning_rate": self.learning_rate,
+            "decay": self.decay,
+            "learn_steps": self.learn_steps,
+            "contradictions": self.contradictions,
+            "edges": [[a, b, w] for (a, b), w in sorted(self.edges.items())],
+            "episodic": [asdict(item) for item in self.episodic],
+            "semantic_frequency": dict(self.semantic_frequency),
+            "procedural_frequency": [[a, b, n] for (a, b), n in self.procedural_frequency.items()],
+        }
+        temp = target.with_suffix(target.suffix + ".tmp")
+        temp.write_text(json.dumps(state, sort_keys=True) + "\\n", encoding="utf-8")
+        temp.replace(target)
+
+    @classmethod
+    def load_state(cls, path: str | Path) -> "CognitiveBrain":
+        """Restore only recognized JSON state; never import or execute checkpoint content."""
+        state = json.loads(Path(path).read_text(encoding="utf-8"))
+        if state.get("schema_version") != "gaifia.cognitive-state.v1":
+            raise ValueError("unsupported cognitive checkpoint schema")
+        brain = cls(learning_rate=float(state["learning_rate"]), decay=float(state["decay"]))
+        for source, target, weight in state.get("edges", []):
+            weight = float(weight)
+            if not isinstance(source, str) or not isinstance(target, str) or not math.isfinite(weight) or abs(weight) > 1:
+                raise ValueError("invalid edge in cognitive checkpoint")
+            brain.edges[(source, target)] = weight
+        for row in state.get("episodic", []):
+            brain.episodic.append(Experience.from_dict(row))
+        brain.working.extend(list(brain.episodic)[-64:])
+        brain.semantic_frequency.update({str(k): int(v) for k, v in state.get("semantic_frequency", {}).items()})
+        for source, target, count in state.get("procedural_frequency", []):
+            brain.procedural_frequency[(str(source), str(target))] = int(count)
+        brain.learn_steps = int(state.get("learn_steps", 0))
+        brain.contradictions = int(state.get("contradictions", 0))
+        if brain.learn_steps < 0 or brain.contradictions < 0:
+            raise ValueError("invalid cognitive checkpoint counters")
+        return brain
 
     def snapshot(self) -> dict:
         return {"learn_steps": self.learn_steps, "edge_count": len(self.edges),
