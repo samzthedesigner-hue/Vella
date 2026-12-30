@@ -35,11 +35,66 @@ jobs:
           ref: \${{ github.sha }}
           persist-credentials: false
 
-      - name: Verify Vella contains the complete training implementation
+      - name: Rebind the existing Render Free service to Vella without deploying
+        id: render
         shell: bash
         run: |
           set -euo pipefail
           [[ -n "$RENDER_API_KEY" ]] || { echo "::error::RENDER_API_KEY was not injected from Vella repository Actions secrets."; exit 1; }
+          python - <<'PY'
+          import json, os, urllib.error, urllib.request
+
+          token = os.environ["RENDER_API_KEY"]
+          base = "https://api.render.com/v1"
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/json",
+              "Content-Type": "application/json",
+          }
+          def api(method, path, body=None):
+              data = None if body is None else json.dumps(body).encode()
+              req = urllib.request.Request(base + path, data=data, headers=headers, method=method)
+              try:
+                  with urllib.request.urlopen(req, timeout=45) as response:
+                      raw = response.read()
+                      return json.loads(raw) if raw else {}
+              except urllib.error.HTTPError as exc:
+                  raise RuntimeError(f"Render API {method} {path} failed ({exc.code}): {exc.read().decode(errors='replace')}") from exc
+
+          page = api("GET", "/services?limit=100")
+          items = page if isinstance(page, list) else page.get("items", [])
+          service = next((x.get("service", x) for x in items
+                          if x.get("service", x).get("name") == os.environ["SERVICE_NAME"]), None)
+          if not service:
+              raise RuntimeError("Existing Render service was not found; refusing to create a duplicate.")
+          details = service.get("serviceDetails") or {}
+          plan = details.get("plan") or service.get("plan")
+          if plan != "free":
+              raise RuntimeError(f"Refusing non-free Render service (reported plan: {plan!r}).")
+          service_id = service["id"]
+          expected = os.environ["EXPECTED_REPOSITORY"]
+          current = (service.get("repo") or "").removesuffix(".git").rstrip("/")
+          if current.lower() != expected.lower():
+              print("Rebinding existing service source from its previous repository to Vella.")
+              updated = api("PATCH", f"/services/{service_id}", {
+                  "repo": expected,
+                  "branch": "main",
+                  "autoDeployTrigger": "off",
+              })
+              actual = (updated.get("repo") or "").removesuffix(".git").rstrip("/")
+              if actual.lower() != expected.lower():
+                  raise RuntimeError("Render accepted the update but did not report Vella as the service source.")
+          else:
+              print("Existing Render service is already bound to Vella.")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"service_id={service_id}\n")
+          print("Verified existing service source is Vella; no deploy was triggered by this rebind.")
+          PY
+
+      - name: Verify Vella contains the complete training implementation
+        shell: bash
+        run: |
+          set -euo pipefail
           test -f gaifia/training_launch.py || { echo "::error::Vella is missing gaifia/training_launch.py. Render will not fetch it from another repository."; exit 1; }
           test -f curriculum/first_training_pilot.json || { echo "::error::Vella is missing curriculum/first_training_pilot.json."; exit 1; }
           test -f requirements-test.txt || { echo "::error::Vella is missing requirements-test.txt."; exit 1; }
@@ -48,46 +103,6 @@ jobs:
             exit 1
           fi
           echo "Training source and inputs are required to come from this Vella checkout."
-
-      - name: Verify existing Render Free service is bound to Vella
-        id: render
-        shell: bash
-        run: |
-          set -euo pipefail
-          python - <<'PY'
-          import json, os, urllib.error, urllib.request
-
-          token = os.environ["RENDER_API_KEY"]
-          base = "https://api.render.com/v1"
-          headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
-          req = urllib.request.Request(base + "/services?limit=100", headers=headers)
-          try:
-              with urllib.request.urlopen(req, timeout=45) as response:
-                  page = json.loads(response.read())
-          except urllib.error.HTTPError as exc:
-              raise RuntimeError(f"Render API service lookup failed ({exc.code}): {exc.read().decode(errors='replace')}") from exc
-
-          items = page if isinstance(page, list) else page.get("items", [])
-          service = next((x.get("service", x) for x in items
-                          if x.get("service", x).get("name") == os.environ["SERVICE_NAME"]), None)
-          if not service:
-              raise RuntimeError("Existing Render service was not found; refusing to create a duplicate.")
-          repo = (service.get("repo") or "").removesuffix(".git").rstrip("/")
-          expected = os.environ["EXPECTED_REPOSITORY"].rstrip("/")
-          if repo.lower() != expected.lower():
-              raise RuntimeError(
-                  "Existing Render service is still bound to a different repository. "
-                  "No deploy was triggered. Rebind the existing service to Vella before training."
-              )
-          details = service.get("serviceDetails") or {}
-          plan = details.get("plan") or service.get("plan")
-          if plan != "free":
-              raise RuntimeError(f"Refusing non-free Render service (reported plan: {plan!r}).")
-          print("Verified existing Render service is Vella-sourced and Free.")
-          print("Service ID:", service["id"])
-          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              output.write(f"service_id={service['id']}\n")
-          PY
 
       - name: Deploy the Vella source revision to existing Render Free service
         id: deploy
@@ -118,7 +133,7 @@ jobs:
               except urllib.error.HTTPError as exc:
                   raise RuntimeError(f"Render API {method} {path} failed ({exc.code}): {exc.read().decode(errors='replace')}") from exc
 
-          deploy = api("POST", f"/services/{service_id}/deploys", {})
+          deploy = api("POST", f"/services/{service_id}/deploys", {"commitId": os.environ["GITHUB_SHA"]})
           deploy_id = deploy.get("id") or deploy.get("deploy", {}).get("id")
           if not deploy_id:
               raise RuntimeError("Render returned no deploy ID: " + json.dumps(deploy))
