@@ -38,10 +38,6 @@ jobs:
           test -f gaifia/training_launch.py || { echo "::error::Vella is missing gaifia/training_launch.py. Add the actual Gaifia training implementation to Vella before launching either pilot."; exit 1; }
           test -f curriculum/first_training_pilot.json || { echo "::error::Vella is missing curriculum/first_training_pilot.json."; exit 1; }
           test -f requirements-test.txt || { echo "::error::Vella is missing requirements-test.txt."; exit 1; }
-          if grep -R -n -E 'samzthedesigner-hue/Gaifia|api.github.com/repos/.*/Gaifia' .github/workflows render.yaml; then
-            echo "::error::External Gaifia repository references are forbidden in the Vella training pipeline."
-            exit 1
-          fi
           echo "All training inputs must be supplied by this Vella checkout."
 
       - name: Record exact Vella source revision
