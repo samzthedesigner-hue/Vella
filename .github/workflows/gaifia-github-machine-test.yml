@@ -45,6 +45,13 @@ jobs:
         run: python -m pip install --disable-pip-version-check -r requirements-test.txt
       - name: Run complete regression suite
         run: python -m pytest -q
+      - name: Restore the previous cognitive checkpoint
+        uses: actions/cache/restore@v4
+        with:
+          path: .gaifia-cognitive-state/brain-state.json
+          key: gaifia-cognitive-main-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            gaifia-cognitive-main-v1-
       - name: Train the cognitive substrate on GitHub CPU
         env:
           GITHUB_SHA: ${{ github.sha }}
@@ -53,6 +60,12 @@ jobs:
           python -m gaifia.cognitive_training \
             --manifest curriculum/cognitive_training_v1.json \
             --state-dir .gaifia-cognitive-state
+      - name: Save the updated cognitive checkpoint
+        if: always() && hashFiles('.gaifia-cognitive-state/brain-state.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .gaifia-cognitive-state/brain-state.json
+          key: gaifia-cognitive-main-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Preserve training evidence
         if: always()
         uses: actions/upload-artifact@v4
