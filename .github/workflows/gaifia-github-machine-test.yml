@@ -1,5 +1,5 @@
 name: Gaifia training pilot — GitHub-hosted machine
-# Executes the in-repository symbolic learner; held-out transfer is reported separately. Both pilots pin this Vella commit.
+# Executes the in-repository symbolic learner; held-out transfer is reported separately. Both pilots pin this Vella commit. Training and evaluation data stay in Vella.
 
 on:
   push:
