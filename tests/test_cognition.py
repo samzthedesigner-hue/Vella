@@ -47,3 +47,14 @@ def test_checkpoint_restores_learned_weights_and_memory():
         restored=CognitiveBrain.load_state(checkpoint)
     assert restored.learn_steps == 1
     assert restored.predict(["persistent-cue"])[0]["target"] == "persistent-meaning"
+
+def test_invalid_checkpoint_is_rejected_without_executing_content():
+    with TemporaryDirectory() as folder:
+        checkpoint=Path(folder)/"brain-state.json"
+        checkpoint.write_text('{"schema_version":"not-supported"}',encoding="utf-8")
+        try:
+            CognitiveBrain.load_state(checkpoint)
+        except ValueError as exc:
+            assert "unsupported cognitive checkpoint schema" in str(exc)
+        else:
+            raise AssertionError("invalid checkpoint was accepted")
