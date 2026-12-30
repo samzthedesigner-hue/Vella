@@ -1,5 +1,6 @@
 # Render Blueprint for the Gaifia training pilot.
 # This file lives in Vella; the service itself builds from the private Gaifia repo.
+# Both Vella-hosted pilot workflows are triggered by changes to this blueprint.
 services:
   - type: web
     name: gaifia-training-free-runner-h5gk
