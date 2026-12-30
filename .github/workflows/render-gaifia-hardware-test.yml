@@ -24,7 +24,7 @@ jobs:
       RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       GH_ACCESS_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
       GAIFIA_REPO: samzthedesigner-hue/Gaifia
-      SERVICE_NAME: gaifia-training-free-runner-h5gk
+      SERVICE_NAME: gaifia-training-free-runner
     steps:
       - name: Validate credentials from Vella repository Actions secrets
         shell: bash
