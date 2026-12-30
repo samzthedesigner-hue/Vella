@@ -1,0 +1,24 @@
+# Render Blueprint for the Gaifia training pilot.
+# This file lives in Vella; the service itself builds from the private Gaifia repo.
+services:
+  - type: web
+    name: gaifia-training-free-runner
+    runtime: python
+    repo: https://github.com/samzthedesigner-hue/Gaifia.git
+    branch: main
+    plan: free
+    region: frankfurt
+    numInstances: 1
+    buildCommand: python -m pip install --disable-pip-version-check -r requirements-test.txt
+    startCommand: >-
+      python -m gaifia.training_launch
+      --manifest curriculum/first_training_pilot.json
+      --state-dir /tmp/gaifia-render-pilot-state
+      --max-episodes 3
+      --max-steps 500000
+      --max-candidates 10000
+      --max-records 10000
+      --max-wall-seconds 240
+      --max-memory-mb 384
+      && python -m http.server ${PORT:-10000}
+    autoDeployTrigger: off
