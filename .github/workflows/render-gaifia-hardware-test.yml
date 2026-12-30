@@ -93,8 +93,9 @@ jobs:
           expected = "https://github.com/" + os.environ["GAIFIA_REPO"]
           if repo.lower() != expected.lower():
               raise RuntimeError("Render service repository does not match the Gaifia repo declared in Vella render.yaml.")
-          if service.get("plan") != "free":
-              raise RuntimeError(f"Refusing non-free Render service (reported plan: {service.get('plan')!r}).")
+          plan = service.get("plan") or (service.get("serviceDetails") or {}).get("plan")
+          if plan != "free":
+              raise RuntimeError(f"Refusing non-free Render service (reported plan: {plan!r}).")
 
           service_id = service["id"]
           deploy = api("POST", f"/services/{service_id}/deploys", {})
