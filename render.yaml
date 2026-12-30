@@ -11,7 +11,7 @@ services:
     numInstances: 1
     buildCommand: python -m pip install --disable-pip-version-check -r requirements-test.txt
     startCommand: >-
-      python -m gaifia.training_launch
+      GITHUB_SHA="${RENDER_GIT_COMMIT:-render-unpinned}" python -m gaifia.training_launch
       --manifest curriculum/first_training_pilot.json
       --state-dir /tmp/gaifia-render-pilot-state
       --max-episodes 3
