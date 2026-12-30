@@ -29,3 +29,10 @@ def test_training_curriculum_is_separated_and_auditable():
     assert report["heldout_examples"] == len(manifest["heldout"])
     assert report["memory"]["learn_steps"] == len(manifest["train"])
     assert all(row["domain"] for row in report["heldout"]["results"])
+
+def test_full_cognitive_curriculum_passes_compositional_holdout():
+    manifest=json.loads(Path("curriculum/cognitive_training_v1.json").read_text())
+    report=run(manifest)
+    assert report["heldout"]["all_examples_passed"]
+    assert report["heldout"]["accuracy"] == 1.0
+    assert report["memory"]["learn_steps"] == len(manifest["train"])
