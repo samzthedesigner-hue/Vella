@@ -1,9 +1,10 @@
-name: Render Gaifia Free-Plan Training Test
+name: Render Blueprint Gaifia training test
 
 on:
   push:
     branches: [main]
     paths:
+      - "render.yaml"
       - ".github/workflows/render-gaifia-hardware-test.yml"
   schedule:
     - cron: "17 1 * * *"
@@ -20,24 +21,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
-      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY || secrets.RENDER_API_TOKEN }}
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       GH_ACCESS_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
-      RENDER_OWNER_ID: tea-d98ff5vaqgkc73dhus3g
-      GAIFIA_REPO: https://github.com/samzthedesigner-hue/Gaifia.git
-      GAIFIA_BRANCH: main
+      GAIFIA_REPO: samzthedesigner-hue/Gaifia
       SERVICE_NAME: gaifia-training-free-runner
     steps:
-      - name: Validate required Render API secret
+      - name: Validate credentials from Vella repository Actions secrets
         shell: bash
         run: |
-          if [[ -z "$RENDER_API_KEY" ]]; then
-            echo "::error::Missing required Vella Actions secret. Add RENDER_API_KEY (or RENDER_API_TOKEN) at Vella > Settings > Secrets and variables > Actions. No Render resource was touched."
-            exit 1
-          fi
-          if [[ -z "$GH_ACCESS_TOKEN" ]]; then
-            echo "::error::Missing required Vella Actions secret GH_ACCESS_TOKEN. Gaifia is private, so Render-side orchestration needs a read-only GitHub token to resolve its commit. Add it at Vella > Settings > Secrets and variables > Actions."
-            exit 1
-          fi
+          set -euo pipefail
+          [[ -n "$RENDER_API_KEY" ]] || { echo "::error::RENDER_API_KEY was not injected from Vella repository Actions secrets."; exit 1; }
+          [[ -n "$GH_ACCESS_TOKEN" ]] || { echo "::error::GH_ACCESS_TOKEN was not injected from Vella repository Actions secrets."; exit 1; }
           curl --fail-with-body --silent --show-error \
             -H "Authorization: Bearer $RENDER_API_KEY" \
             -H "Accept: application/json" \
@@ -45,18 +39,18 @@ jobs:
           curl --fail-with-body --silent --show-error \
             -H "Authorization: Bearer $GH_ACCESS_TOKEN" \
             -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/samzthedesigner-hue/Gaifia" >/dev/null
-          echo "Render API and private Gaifia GitHub access are authenticated."
+            "https://api.github.com/repos/$GAIFIA_REPO" >/dev/null
+          echo "Both Vella repository credentials authenticated successfully."
 
-      - name: Deploy the pinned Gaifia pilot on Render free compute
+      - name: Deploy the Gaifia revision defined by Vella render.yaml
         id: render
         shell: bash
         run: |
+          set -euo pipefail
           python - <<'PY'
           import json, os, time, urllib.error, urllib.request
 
           token = os.environ["RENDER_API_KEY"]
-          owner = os.environ["RENDER_OWNER_ID"]
           base = "https://api.render.com/v1"
           headers = {
               "Authorization": f"Bearer {token}",
@@ -76,8 +70,12 @@ jobs:
                   raise RuntimeError(f"Render API {method} {path} failed ({exc.code}): {detail}") from exc
 
           gh_req = urllib.request.Request(
-              "https://api.github.com/repos/samzthedesigner-hue/Gaifia/commits/main",
-              headers={"Accept": "application/vnd.github+json", "Authorization": "Bearer " + os.environ["GH_ACCESS_TOKEN"], "User-Agent": "Vella-Gaifia-Free-Runner"},
+              "https://api.github.com/repos/" + os.environ["GAIFIA_REPO"] + "/commits/main",
+              headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": "Bearer " + os.environ["GH_ACCESS_TOKEN"],
+                  "User-Agent": "Vella-Gaifia-Training-Test",
+              },
           )
           with urllib.request.urlopen(gh_req, timeout=30) as response:
               revision = json.load(response)["sha"]
@@ -91,71 +89,45 @@ jobs:
               if candidate.get("name") == os.environ["SERVICE_NAME"]:
                   service = candidate
                   break
+          if service is None:
+              raise RuntimeError(
+                  "Render Blueprint service is not provisioned. Create/approve the Vella render.yaml Blueprint first; "
+                  "this workflow will not create an unmanaged duplicate service."
+              )
 
-          if service:
-              linked_repo = (service.get("repo") or "").removesuffix(".git").rstrip("/")
-              expected_repo = os.environ["GAIFIA_REPO"].removesuffix(".git").rstrip("/")
-              if linked_repo != expected_repo:
-                  raise RuntimeError("Reserved Render service name belongs to another repository; refusing to modify it.")
-              plan = service.get("plan")
-              if plan != "free":
-                  raise RuntimeError(f"Existing Gaifia runner is not on Render free plan (reported plan: {plan!r}); refusing deployment.")
-              service_id = service["id"]
-              print("Reusing verified free-plan Render service:", service_id)
-          else:
-              payload = {
-                  "type": "web_service",
-                  "name": os.environ["SERVICE_NAME"],
-                  "ownerId": owner,
-                  "repo": os.environ["GAIFIA_REPO"],
-                  "branch": os.environ["GAIFIA_BRANCH"],
-                  "autoDeployTrigger": "off",
-                  "serviceDetails": {
-                      "runtime": "python",
-                      "envSpecificDetails": {
-                          "buildCommand": "python -m pip install --disable-pip-version-check -r requirements-test.txt",
-                          "startCommand": "python -m gaifia.training_launch --manifest curriculum/first_training_pilot.json --state-dir /tmp/gaifia-render-pilot-state --max-episodes 3 --max-steps 500000 --max-candidates 10000 --max-records 10000 --max-wall-seconds 240 --max-memory-mb 384 && python -m http.server ${PORT:-10000}",
-                      },
-                      "plan": "free",
-                      "region": "frankfurt",
-                      "numInstances": 1,
-                  },
-              }
-              created = api("POST", "/services", payload)
-              service = created.get("service", created)
-              service_id = service["id"]
-              if service.get("plan") != "free":
-                  raise RuntimeError("Render did not confirm the requested free plan; refusing to deploy.")
-              print("Created Render free-plan Gaifia runner:", service_id)
+          repo = (service.get("repo") or "").removesuffix(".git").rstrip("/")
+          expected = "https://github.com/" + os.environ["GAIFIA_REPO"]
+          if repo.lower() != expected.lower():
+              raise RuntimeError("Render service repository does not match the Gaifia repo declared in Vella render.yaml.")
+          if service.get("plan") != "free":
+              raise RuntimeError(f"Refusing non-free Render service (reported plan: {service.get('plan')!r}).")
 
+          service_id = service["id"]
           deploy = api("POST", f"/services/{service_id}/deploys", {"commitId": revision})
           deploy_id = deploy.get("id") or deploy.get("deploy", {}).get("id")
           if not deploy_id:
               raise RuntimeError("Render returned no deploy ID: " + json.dumps(deploy))
           print("Deploy ID:", deploy_id)
 
-          deadline = time.time() + 1500
-          last = {}
+          deadline = time.time() + 1800
           while time.time() < deadline:
-              last = api("GET", f"/deploys/{deploy_id}")
-              status = last.get("status") or last.get("deploy", {}).get("status")
+              state = api("GET", f"/deploys/{deploy_id}")
+              status = state.get("status") or state.get("deploy", {}).get("status")
               print("Render deploy status:", status)
               if status == "live":
                   break
               if status in {"build_failed", "canceled", "deactivated"}:
-                  raise RuntimeError("Render deploy failed: " + json.dumps(last))
+                  raise RuntimeError("Render deployment failed: " + json.dumps(state))
               time.sleep(15)
           else:
               raise RuntimeError("Timed out waiting for Render free-plan deployment.")
 
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              output.write(f"service_id={service_id}\n")
-              output.write(f"deploy_id={deploy_id}\n")
-              output.write(f"gaifia_revision={revision}\n")
-              output.write("deploy_status=live\n")
-
-          print("Render deployment is live. The bounded pilot runs in the service start command before the lightweight HTTP process starts.")
-          print("Training report, CPU time, peak RSS and hashes are emitted to Render service logs.")
+              output.write(f"service_id={service_id}\\n")
+              output.write(f"deploy_id={deploy_id}\\n")
+              output.write(f"gaifia_revision={revision}\\n")
+              output.write("deploy_status=live\\n")
+          print("Render deployment is live. Verify the training report and resource metrics in Render service logs.")
           PY
 
       - name: Publish run summary
@@ -163,14 +135,15 @@ jobs:
         shell: bash
         run: |
           {
-            echo "## Render free-plan Gaifia training"
+            echo "## Render Blueprint Gaifia training"
             echo ""
-            echo "- Compute plan: Render free only (no paid job API, no paid plan)"
+            echo "- Blueprint source: Vella/render.yaml"
+            echo "- Compute: Render free plan only"
             echo "- Service: ${{ steps.render.outputs.service_id }}"
             echo "- Deploy: ${{ steps.render.outputs.deploy_id }}"
             echo "- Gaifia revision: ${{ steps.render.outputs.gaifia_revision }}"
             echo "- Deploy status: ${{ steps.render.outputs.deploy_status }}"
-            echo "- Pilot: three bounded synthetic arithmetic episodes, 240-second per-episode wall budget, 384 MiB process address-space cap"
+            echo "- Pilot: three bounded synthetic arithmetic episodes; 384 MiB process address-space cap"
             echo ""
-            echo "The service start command runs the same three-episode manifest and budgets as Gaifia GitHub Actions. A live deploy alone is not proof of learning; inspect the emitted training report and hashes in Render logs."
+            echo "A live deployment is not proof of learning. Inspect the emitted latest-training-report.json and resource metrics in Render logs."
           } >> "$GITHUB_STEP_SUMMARY"
