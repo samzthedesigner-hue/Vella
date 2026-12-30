@@ -49,9 +49,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .gaifia-cognitive-state/brain-state.json
-          key: gaifia-cognitive-main-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          key: gaifia-cognitive-main-v2-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            gaifia-cognitive-main-v1-
+            gaifia-cognitive-main-v2-
       - name: Train the cognitive substrate on GitHub CPU
         env:
           GITHUB_SHA: ${{ github.sha }}
@@ -61,11 +61,11 @@ jobs:
             --manifest curriculum/cognitive_training_v1.json \
             --state-dir .gaifia-cognitive-state
       - name: Save the updated cognitive checkpoint
-        if: always() && hashFiles('.gaifia-cognitive-state/brain-state.json') != ''
+        if: success() && hashFiles('.gaifia-cognitive-state/brain-state.json') != ''
         uses: actions/cache/save@v4
         with:
           path: .gaifia-cognitive-state/brain-state.json
-          key: gaifia-cognitive-main-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          key: gaifia-cognitive-main-v2-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Preserve training evidence
         if: always()
         uses: actions/upload-artifact@v4
