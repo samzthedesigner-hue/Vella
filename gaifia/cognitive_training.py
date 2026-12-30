@@ -24,6 +24,14 @@ def main() -> int:
     parser.add_argument("--manifest",required=True)
     parser.add_argument("--state-dir",required=True)
     args=parser.parse_args()
+    if sys.platform.startswith("linux"):
+        try:
+            import resource
+            cap=384*1024*1024
+            resource.setrlimit(resource.RLIMIT_AS,(cap,cap))
+            resource.setrlimit(resource.RLIMIT_CPU,(240,240))
+        except (ImportError, OSError, ValueError):
+            pass
     raw=Path(args.manifest).read_bytes()
     report=run(json.loads(raw))
     report.update({"source_repository":"Vella",
