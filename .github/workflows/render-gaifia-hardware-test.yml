@@ -1,0 +1,207 @@
+name: Render Gaifia Training Hardware Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_paid_compute:
+        description: "Confirm a short Render one-off job (billed per second)"
+        required: true
+        type: boolean
+        default: false
+      max_wall_seconds:
+        description: "Hard wall-clock budget"
+        required: true
+        type: choice
+        options: ["60", "120", "240"]
+        default: "240"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-gaifia-hardware-test
+  cancel-in-progress: false
+
+jobs:
+  render-hardware-test:
+    if: ${{ inputs.confirm_paid_compute }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      RENDER_OWNER_ID: tea-d98ff5vaqgkc73dhus3g
+      GAIFIA_REPO: https://github.com/samzthedesigner-hue/Gaifia.git
+      GAIFIA_BRANCH: main
+      RENDER_BASE_SERVICE_NAME: gaifia-training-hardware-base
+      MAX_WALL_SECONDS: ${{ inputs.max_wall_seconds }}
+    steps:
+      - name: Validate Render credential
+        shell: bash
+        run: |
+          if [[ -z "$RENDER_API_KEY" ]]; then
+            echo "::error::Missing Vella repository secret RENDER_API_KEY. Add the Render API key under Vella > Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $RENDER_API_KEY" \
+            -H "Accept: application/json" \
+            "https://api.render.com/v1/owners" >/dev/null
+          echo "Render API authentication succeeded."
+
+      - name: Provision or reuse isolated Gaifia build service and launch one-off job
+        id: render
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, time, urllib.error, urllib.request
+
+          token = os.environ["RENDER_API_KEY"]
+          owner = os.environ["RENDER_OWNER_ID"]
+          base = "https://api.render.com/v1"
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/json",
+              "Content-Type": "application/json",
+          }
+
+          def request(method, path, body=None):
+              data = None if body is None else json.dumps(body).encode()
+              req = urllib.request.Request(base + path, data=data, headers=headers, method=method)
+              try:
+                  with urllib.request.urlopen(req, timeout=45) as response:
+                      raw = response.read()
+                      return json.loads(raw) if raw else {}
+              except urllib.error.HTTPError as exc:
+                  detail = exc.read().decode(errors="replace")
+                  raise RuntimeError(f"Render API {method} {path} failed ({exc.code}): {detail}") from exc
+
+          gh_req = urllib.request.Request(
+              "https://api.github.com/repos/samzthedesigner-hue/Gaifia/commits/main",
+              headers={"Accept": "application/vnd.github+json", "User-Agent": "Vella-Render-Hardware-Test"},
+          )
+          with urllib.request.urlopen(gh_req, timeout=30) as response:
+              revision = json.load(response)["sha"]
+          print("Gaifia revision:", revision)
+
+          service_id = None
+          page = request("GET", "/services?limit=100")
+          items = page if isinstance(page, list) else page.get("items", [])
+          for item in items:
+              service = item.get("service", item)
+              if service.get("name") == os.environ["RENDER_BASE_SERVICE_NAME"]:
+                  service_id = service["id"]
+                  repo = (service.get("repo") or "").removesuffix(".git").rstrip("/")
+                  expected = os.environ["GAIFIA_REPO"].removesuffix(".git").rstrip("/")
+                  if repo != expected:
+                      raise RuntimeError("Reserved service name exists but is not linked to Gaifia; refusing to reuse it.")
+                  break
+
+          if not service_id:
+              payload = {
+                  "type": "web_service",
+                  "name": os.environ["RENDER_BASE_SERVICE_NAME"],
+                  "ownerId": owner,
+                  "repo": os.environ["GAIFIA_REPO"],
+                  "branch": os.environ["GAIFIA_BRANCH"],
+                  "autoDeployTrigger": "off",
+                  "serviceDetails": {
+                      "runtime": "python",
+                      "envSpecificDetails": {
+                          "buildCommand": "python -m pip install -r requirements-test.txt",
+                          "startCommand": "python -m http.server ${PORT:-10000}",
+                      },
+                      "plan": "free",
+                      "region": "frankfurt",
+                      "numInstances": 1,
+                  },
+              }
+              created = request("POST", "/services", payload)
+              service = created.get("service", created)
+              service_id = service["id"]
+              print("Created isolated free Render build service:", service_id)
+          else:
+              print("Reusing isolated Render build service:", service_id)
+
+          deploy = request("POST", f"/services/{service_id}/deploys", {"commitId": revision})
+          deploy_id = deploy.get("id") or deploy.get("deploy", {}).get("id")
+          if not deploy_id:
+              raise RuntimeError("Render returned no deploy ID: " + json.dumps(deploy))
+          print("Pinned deploy ID:", deploy_id)
+
+          deadline = time.time() + 900
+          while time.time() < deadline:
+              current = request("GET", f"/deploys/{deploy_id}")
+              status = current.get("status") or current.get("deploy", {}).get("status")
+              print("Build status:", status)
+              if status == "live":
+                  break
+              if status in {"build_failed", "canceled", "deactivated"}:
+                  raise RuntimeError("Gaifia build failed: " + json.dumps(current))
+              time.sleep(15)
+          else:
+              raise RuntimeError("Timed out waiting for the pinned Gaifia build.")
+
+          command = (
+              "python -m gaifia.training_launch "
+              "--manifest curriculum/first_training_pilot.json "
+              "--state-dir /tmp/gaifia-render-pilot-state "
+              "--max-episodes 1 --max-steps 500000 "
+              "--max-candidates 10000 --max-records 10000 "
+              f"--max-wall-seconds {int(os.environ['MAX_WALL_SECONDS'])} "
+              "--max-memory-mb 1800"
+          )
+          job = request("POST", f"/services/{service_id}/jobs", {
+              "startCommand": command,
+              "planId": "plan-srv-008",
+          })
+          job_id = job["id"]
+          print("One-off training job:", job_id)
+          print("Compute allocation: 1 CPU / 2 GB RAM; process address-space cap: 1,800 MiB.")
+          print("Render bills one-off jobs per second and deprovisions their compute when the command exits.")
+
+          job_deadline = time.time() + int(os.environ["MAX_WALL_SECONDS"]) + 300
+          final = None
+          while time.time() < job_deadline:
+              final = request("GET", f"/services/{service_id}/jobs/{job_id}")
+              status = final.get("status", "unknown")
+              print("Training job status:", status)
+              if status in {"succeeded", "failed", "canceled"}:
+                  break
+              time.sleep(10)
+          if not final or final.get("status") not in {"succeeded", "failed"}:
+              raise RuntimeError("Render job did not finish successfully: " + json.dumps(final))
+
+          print("Render job result:", json.dumps(final, sort_keys=True))
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"service_id={service_id}\n")
+              output.write(f"job_id={job_id}\n")
+              output.write(f"gaifia_revision={revision}\n")
+              output.write(f"job_status={final['status']}\n")
+          if final["status"] != "succeeded":
+              raise RuntimeError("Render reported a failed Gaifia training job.")
+          PY
+
+      - name: Publish run summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Render Gaifia hardware test"
+            echo ""
+            echo "- Base service: gaifia-training-hardware-base (free idle build host)"
+            echo "- One-off compute: 1 CPU / 2 GB RAM"
+            echo "- Gaifia revision: ${{ steps.render.outputs.gaifia_revision }}"
+            echo "- Render service ID: ${{ steps.render.outputs.service_id }}"
+            echo "- Render job ID: ${{ steps.render.outputs.job_id }}"
+            echo "- Job status: ${{ steps.render.outputs.job_status }}"
+            echo ""
+            echo "Training report and resource metrics are printed in the Render job logs. Job filesystem is ephemeral and is not treated as durable checkpoint storage."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  paid-compute-not-confirmed:
+    if: ${{ !inputs.confirm_paid_compute }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "No Render resources were created and no paid compute was started."
+          echo "Re-run this workflow with confirm_paid_compute=true to authorize the short, per-second-billed one-off training job."
