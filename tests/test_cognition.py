@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from gaifia.cognition import CognitiveBrain, Experience
 from gaifia.cognitive_training import run
 
@@ -36,3 +37,13 @@ def test_full_cognitive_curriculum_passes_compositional_holdout():
     assert report["heldout"]["all_examples_passed"]
     assert report["heldout"]["accuracy"] == 1.0
     assert report["memory"]["learn_steps"] == len(manifest["train"])
+
+def test_checkpoint_restores_learned_weights_and_memory():
+    brain=CognitiveBrain()
+    brain.learn(Experience(("persistent-cue",),("persistent-meaning",)))
+    with TemporaryDirectory() as folder:
+        checkpoint=Path(folder)/"brain-state.json"
+        brain.save_state(checkpoint)
+        restored=CognitiveBrain.load_state(checkpoint)
+    assert restored.learn_steps == 1
+    assert restored.predict(["persistent-cue"])[0]["target"] == "persistent-meaning"
