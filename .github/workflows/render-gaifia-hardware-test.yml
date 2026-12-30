@@ -18,7 +18,7 @@ permissions:
 
 concurrency:
   group: render-gaifia-free-training
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   render-free-training:
