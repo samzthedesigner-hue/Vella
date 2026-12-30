@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 35
     env:
       RENDER_API_KEY: ${{ secrets.RENDER_API_KEY || secrets.RENDER_API_TOKEN }}
+      GH_ACCESS_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
       RENDER_OWNER_ID: tea-d98ff5vaqgkc73dhus3g
       GAIFIA_REPO: https://github.com/samzthedesigner-hue/Gaifia.git
       GAIFIA_BRANCH: main
@@ -33,11 +34,19 @@ jobs:
             echo "::error::Missing required Vella Actions secret. Add RENDER_API_KEY (or RENDER_API_TOKEN) at Vella > Settings > Secrets and variables > Actions. No Render resource was touched."
             exit 1
           fi
+          if [[ -z "$GH_ACCESS_TOKEN" ]]; then
+            echo "::error::Missing required Vella Actions secret GH_ACCESS_TOKEN. Gaifia is private, so Render-side orchestration needs a read-only GitHub token to resolve its commit. Add it at Vella > Settings > Secrets and variables > Actions."
+            exit 1
+          fi
           curl --fail-with-body --silent --show-error \
             -H "Authorization: Bearer $RENDER_API_KEY" \
             -H "Accept: application/json" \
             "https://api.render.com/v1/owners" >/dev/null
-          echo "Render API key is present and authentication succeeded."
+          curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $GH_ACCESS_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/samzthedesigner-hue/Gaifia" >/dev/null
+          echo "Render API and private Gaifia GitHub access are authenticated."
 
       - name: Deploy the pinned Gaifia pilot on Render free compute
         id: render
@@ -68,7 +77,7 @@ jobs:
 
           gh_req = urllib.request.Request(
               "https://api.github.com/repos/samzthedesigner-hue/Gaifia/commits/main",
-              headers={"Accept": "application/vnd.github+json", "User-Agent": "Vella-Gaifia-Free-Runner"},
+              headers={"Accept": "application/vnd.github+json", "Authorization": "Bearer " + os.environ["GH_ACCESS_TOKEN"], "User-Agent": "Vella-Gaifia-Free-Runner"},
           )
           with urllib.request.urlopen(gh_req, timeout=30) as response:
               revision = json.load(response)["sha"]
