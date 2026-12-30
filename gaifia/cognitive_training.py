@@ -4,8 +4,8 @@ import argparse, hashlib, json, os, platform, sys, time
 from pathlib import Path
 from .cognition import CognitiveBrain, Experience
 
-def run(manifest: dict) -> dict:
-    brain = CognitiveBrain()
+def run(manifest: dict, brain: CognitiveBrain | None = None) -> dict:
+    brain = brain or CognitiveBrain()
     train = manifest.get("train", [])
     heldout = manifest.get("heldout", [])
     started = time.monotonic()
@@ -33,13 +33,20 @@ def main() -> int:
         except (ImportError, OSError, ValueError):
             pass
     raw=Path(args.manifest).read_bytes()
-    report=run(json.loads(raw))
+    out=Path(args.state_dir); out.mkdir(parents=True,exist_ok=True)
+    checkpoint=out/"brain-state.json"
+    resumed=checkpoint.exists()
+    brain=CognitiveBrain.load_state(checkpoint) if resumed else CognitiveBrain()
+    report=run(json.loads(raw),brain)
+    brain.save_state(checkpoint)
+    checkpoint_sha=hashlib.sha256(checkpoint.read_bytes()).hexdigest()
     report.update({"source_repository":"Vella",
         "source_revision":os.getenv("GITHUB_SHA") or os.getenv("RENDER_GIT_COMMIT") or "local-unpinned",
         "manifest_sha256":hashlib.sha256(raw).hexdigest(),
-        "runtime":{"python":sys.version.split()[0],"platform":platform.platform(),"device":"CPU"},
+        "checkpoint_sha256":checkpoint_sha,"resumed_from_checkpoint":resumed,
+        "runtime":{"python":sys.version.split()[0],"platform":platform.platform(),"device":"CPU",
+                   "memory_limit_mb":384},
         "status":"completed" if report["heldout"]["all_examples_passed"] else "evaluation_failed"})
-    out=Path(args.state_dir); out.mkdir(parents=True,exist_ok=True)
     temp=out/"cognitive-report.json.tmp"
     temp.write_text(json.dumps(report,indent=2,sort_keys=True)+"\n",encoding="utf-8")
     temp.replace(out/"cognitive-report.json")
