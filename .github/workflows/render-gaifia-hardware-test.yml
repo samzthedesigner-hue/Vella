@@ -105,7 +105,7 @@ jobs:
                       "runtime": "python",
                       "envSpecificDetails": {
                           "buildCommand": "python -m pip install --disable-pip-version-check -r requirements-test.txt",
-                          "startCommand": "python -m gaifia.training_launch --manifest curriculum/first_training_pilot.json --state-dir /tmp/gaifia-render-pilot-state --max-episodes 1 --max-steps 500000 --max-candidates 10000 --max-records 10000 --max-wall-seconds 240 --max-memory-mb 384 && python -m http.server ${PORT:-10000}",
+                          "startCommand": "python -m gaifia.training_launch --manifest curriculum/first_training_pilot.json --state-dir /tmp/gaifia-render-pilot-state --max-episodes 3 --max-steps 500000 --max-candidates 10000 --max-records 10000 --max-wall-seconds 240 --max-memory-mb 384 && python -m http.server ${PORT:-10000}",
                       },
                       "plan": "free",
                       "region": "frankfurt",
@@ -115,7 +115,7 @@ jobs:
               created = api("POST", "/services", payload)
               service = created.get("service", created)
               service_id = service["id"]
-              if service.get("plan") not in (None, "free"):
+              if service.get("plan") != "free":
                   raise RuntimeError("Render did not confirm the requested free plan; refusing to deploy.")
               print("Created Render free-plan Gaifia runner:", service_id)
 
@@ -161,7 +161,7 @@ jobs:
             echo "- Deploy: ${{ steps.render.outputs.deploy_id }}"
             echo "- Gaifia revision: ${{ steps.render.outputs.gaifia_revision }}"
             echo "- Deploy status: ${{ steps.render.outputs.deploy_status }}"
-            echo "- Pilot: one bounded synthetic arithmetic episode, 240-second wall budget, 384 MiB process address-space cap"
+            echo "- Pilot: three bounded synthetic arithmetic episodes, 240-second per-episode wall budget, 384 MiB process address-space cap"
             echo ""
-            echo "A live deploy confirms service startup, not by itself successful learning. The training JSON report and outcome must be checked in Render logs before declaring this side successful."
+            echo "The service start command runs the same three-episode manifest and budgets as Gaifia GitHub Actions. A live deploy alone is not proof of learning; inspect the emitted training report and hashes in Render logs."
           } >> "$GITHUB_STEP_SUMMARY"
