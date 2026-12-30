@@ -1,4 +1,5 @@
 name: Gaifia training pilot — GitHub-hosted machine
+# Executes the in-repository symbolic learner; held-out transfer is reported separately.
 
 on:
   push:
