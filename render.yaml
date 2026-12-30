@@ -1,5 +1,5 @@
-# Both training machines use this Vella repository as their only source.
-# The existing Render Free service must be rebound to this repository before deploys.
+# Existing Render resource is a WEB SERVICE, not a Blueprint-managed resource.
+# Do not create or sync a Render Blueprint. The Vella workflow deploys this existing service.
 services:
   - type: web
     name: gaifia-training-free-runner-h5gk
@@ -9,20 +9,7 @@ services:
     plan: free
     region: frankfurt
     numInstances: 1
-    buildCommand: >-
-      test -f gaifia/training_launch.py &&
-      test -f curriculum/first_training_pilot.json &&
-      test -f requirements-test.txt &&
-      python -m pip install --disable-pip-version-check -r requirements-test.txt
-    startCommand: >-
-      GITHUB_SHA="${RENDER_GIT_COMMIT:-render-unpinned}" python -m gaifia.training_launch
-      --manifest curriculum/first_training_pilot.json
-      --state-dir /tmp/gaifia-render-pilot-state
-      --max-episodes 3
-      --max-steps 500000
-      --max-candidates 10000
-      --max-records 10000
-      --max-wall-seconds 240
-      --max-memory-mb 384
-      && python -m http.server ${PORT:-10000}
+    buildCommand: python -m pip install --disable-pip-version-check -r requirements-test.txt
+    startCommand: python -m gaifia.web_service
+    healthCheckPath: /healthz
     autoDeployTrigger: off
