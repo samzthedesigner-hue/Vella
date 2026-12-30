@@ -8,6 +8,7 @@ on:
       - "curriculum/**"
       - "requirements-test.txt"
       - "render.yaml"
+      - ".github/workflows/gaifia-github-machine-test.yml"
       - ".github/workflows/render-gaifia-hardware-test.yml"
   schedule:
     - cron: "17 1 * * *"
