@@ -127,7 +127,7 @@ def unify_atoms(left: Atom, right: Atom, env: dict[Variable,TermLike] | None=Non
 def substitute_atom(atom: Atom, env: dict[Variable,TermLike]) -> Atom:
     return Atom(atom.predicate, tuple(walk(x,env) for x in atom.args), atom.scope)
 
-def _rename_atom(atom: Atom, suffix: str) -> Atom:
+def _rename_rule(rule: Rule, suffix: str) -> tuple[Atom, tuple[Atom,...]]:
     mapping={}
     def rename(x):
         if isinstance(x,Variable):
@@ -135,7 +135,9 @@ def _rename_atom(atom: Atom, suffix: str) -> Atom:
             return mapping[x]
         if isinstance(x,Term): return Term(x.functor,tuple(rename(a) for a in x.args),x.type_name)
         return x
-    return Atom(atom.predicate,tuple(rename(a) for a in atom.args),atom.scope)
+    def atom(a):
+        return Atom(a.predicate,tuple(rename(x) for x in a.args),a.scope)
+    return atom(rule.head), tuple(atom(x) for x in rule.body)
 
 class SymbolicKernel:
     """Deterministic bounded positive-Horn inference with explicit proof records."""
@@ -164,13 +166,13 @@ class SymbolicKernel:
                     proof_rows.append({"conclusion":repr(result),"source":self.facts[fact],"rule":"OBSERVED"})
             for rule in self.rules:
                 budget.candidate()
-                renamed_head=_rename_atom(rule.head,str(budget.candidates))
+                renamed_head, renamed_body = _rename_rule(rule,str(budget.candidates))
                 env=unify_atoms(target,renamed_head)
                 if env is None: continue
                 premises=[]
                 valid=True
-                for body in rule.body:
-                    candidate=substitute_atom(_rename_atom(body,str(budget.candidates)),env)
+                for body in renamed_body:
+                    candidate=substitute_atom(body,env)
                     before=len(found)
                     solve(candidate,depth+1,trail|{target})
                     matches=[x for x in found if unify_atoms(candidate,x) is not None]
